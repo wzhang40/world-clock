@@ -1,0 +1,1527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u9TMeToS51EshkY8GYr+Tgbz1U1fOztREmmbQkVy/Sk='; style-src 'sha256-yMRNDnxlvHcduo+pRHmqLAN8lVN4piy9YzhQ4aGSQxA='; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>World Clock</title>
+<style>
+body { font-family: system-ui, sans-serif; }
+table { border-collapse: collapse; }
+th, td { padding: 0.4em 0.3em; text-align: left; vertical-align: top; }
+tbody tr { border-top: 1px solid GrayText; }
+td:first-child { overflow-wrap: anywhere; }
+td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+button { font: inherit; min-width: 2.75em; min-height: 2.75em; }
+</style>
+</head>
+<body>
+<h1>World Clock</h1>
+<table>
+  <thead><tr><th>City</th><th>Time and date</th><td></td></tr></thead>
+  <tbody id="list"></tbody>
+</table>
+<p id="msg" role="status">Showing the current time.</p>
+
+<form id="addForm">
+  <label>Add a city <input name="city" list="cities" maxlength="80" required></label>
+  <button>Add</button>
+</form>
+<datalist id="cities"></datalist>
+
+<form id="setForm">
+  <label>Set the time in <select name="zone" required></select></label>
+  <label>to <input name="when" type="datetime-local" min="1900-01-01T00:00" max="2199-12-31T23:59" required></label>
+  <button>Set</button>
+  <button type="button" id="now">Now</button>
+</form>
+
+<p>City list adapted from GeoNames (geonames.org), CC BY 4.0.</p>
+
+<script>
+'use strict';
+
+const KEY = 'world-clock-places';
+const list = document.getElementById('list');
+const msg = document.getElementById('msg');
+const addForm = document.getElementById('addForm');
+const setForm = document.getElementById('setForm');
+
+let cities = [];
+let places = [];
+let fixed = null;
+let rows = [];
+
+function plain(text) {
+  return String(text).normalize('NFD').replace(/[\u0300-\u036f'\u2019\u02bb.]/g, '').trim().toLowerCase();
+}
+
+function canonical(zone) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+function findPlace(text) {
+  const want = plain(text);
+  const city = cities.find(c => c.key === want) || cities.find(c => c.key.startsWith(want + ','));
+  const zone = canonical(city ? city.zone : want.replace(/ /g, '_'));
+  return zone && { label: city ? city.label : zone.replace(/_/g, ' '), zone };
+}
+
+function unique(found) {
+  return found.filter((p, i) => p && found.findIndex(q => q && q.label === p.label) === i);
+}
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (Array.isArray(saved)) return unique(saved.slice(0, 100).map(findPlace));
+  } catch {}
+  return null;
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(places.map(p => p.label))); } catch {}
+}
+
+function offset(zone, t) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric'
+  }).formatToParts(t);
+  const p = {};
+  for (const { type, value } of parts) p[type] = Number(value);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+}
+
+function toInstant(zone, wall) {
+  const asUTC = Date.parse(wall.slice(0, 16) + ':00Z');
+  const a = asUTC - offset(zone, asUTC - 864e5);
+  const b = asUTC - offset(zone, asUTC + 864e5);
+  const shows = t => offset(zone, t) === asUTC - t;
+  if (shows(a) && shows(b)) return Math.min(a, b);
+  return shows(b) ? b : a;
+}
+
+function cell(...content) {
+  const td = document.createElement('td');
+  td.append(...content);
+  return td;
+}
+
+function build() {
+  list.textContent = '';
+  setForm.elements.zone.textContent = '';
+  rows = places.map(place => {
+    const time = document.createElement('span');
+    const date = document.createElement('span');
+    const remove = document.createElement('button');
+    remove.textContent = '\u00d7';
+    remove.setAttribute('aria-label', 'Remove ' + place.label);
+    remove.addEventListener('click', () => {
+      places = places.filter(p => p !== place);
+      save();
+      build();
+    });
+    const row = document.createElement('tr');
+    row.append(cell(place.label), cell(time, document.createElement('br'), date), cell(remove));
+    list.append(row);
+    setForm.elements.zone.append(new Option(place.label, place.zone));
+    return { zone: place.zone, time, date };
+  });
+  show();
+}
+
+function show() {
+  const t = fixed ?? Date.now();
+  for (const { zone, time, date } of rows) {
+    time.textContent = new Intl.DateTimeFormat(undefined, {
+      timeZone: zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    }).format(t);
+    date.textContent = new Intl.DateTimeFormat(undefined, {
+      timeZone: zone, weekday: 'short', month: 'short', day: 'numeric'
+    }).format(t);
+  }
+}
+
+addForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const input = addForm.elements.city;
+  const place = findPlace(input.value);
+  if (!place) {
+    input.setCustomValidity('Unknown city. Pick one from the list, or type a time zone such as Europe/Paris.');
+    input.reportValidity();
+    return;
+  }
+  if (!places.some(p => p.label === place.label)) places.push(place);
+  save();
+  build();
+  addForm.reset();
+});
+addForm.elements.city.addEventListener('input', event => event.target.setCustomValidity(''));
+
+setForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const { zone, when } = setForm.elements;
+  fixed = toInstant(zone.value, when.value);
+  const shown = new Intl.DateTimeFormat(undefined, { timeZone: zone.value, dateStyle: 'full', timeStyle: 'short' }).format(fixed);
+  msg.textContent = 'Showing ' + shown + ' in ' + zone.selectedOptions[0].text + '. Press Now for the current time.';
+  show();
+});
+
+document.getElementById('now').addEventListener('click', () => {
+  fixed = null;
+  msg.textContent = 'Showing the current time.';
+  show();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  cities = document.getElementById('city-data').textContent.trim().split(/\r?\n/).map(line => {
+    const [city, country, zone] = line.split('|');
+    return { label: city + ', ' + country, key: plain(city + ', ' + country), zone };
+  }).filter(c => c.zone);
+  for (const c of cities) document.getElementById('cities').append(new Option(c.label));
+  places = load() ?? unique(['Beijing, China', 'Wellington, New Zealand', 'Chicago, United States'].map(findPlace));
+  build();
+  setInterval(show, 1000);
+});
+</script>
+
+<script type="text/plain" id="city-data">
+Tokyo|Japan|Asia/Tokyo
+Shanghai|China|Asia/Shanghai
+New York|United States|America/New_York
+Mexico City|Mexico|America/Mexico_City
+Mumbai|India|Asia/Kolkata
+São Paulo|Brazil|America/Sao_Paulo
+Delhi|India|Asia/Kolkata
+Istanbul|Türkiye|Europe/Istanbul
+Kolkata|India|Asia/Kolkata
+Buenos Aires|Argentina|America/Argentina/Buenos_Aires
+Dhaka|Bangladesh|Asia/Dhaka
+Los Angeles|United States|America/Los_Angeles
+Karachi|Pakistan|Asia/Karachi
+Cairo|Egypt|Africa/Cairo
+Rio de Janeiro|Brazil|America/Sao_Paulo
+Beijing|China|Asia/Shanghai
+Osaka|Japan|Asia/Tokyo
+Manila|Philippines|Asia/Manila
+Tianjin|China|Asia/Shanghai
+Guangzhou|China|Asia/Shanghai
+Moscow|Russia|Europe/Moscow
+Seoul|South Korea|Asia/Seoul
+Paris|France|Europe/Paris
+Lagos|Nigeria|Africa/Lagos
+Jakarta|Indonesia|Asia/Jakarta
+Chicago|United States|America/Chicago
+London|United Kingdom|Europe/London
+Lima|Peru|America/Lima
+Tehran|Iran|Asia/Tehran
+Taipei|Taiwan|Asia/Taipei
+Kinshasa|Congo - Kinshasa|Africa/Kinshasa
+Bogotá|Colombia|America/Bogota
+Shenzhen|China|Asia/Shanghai
+Wuhan|China|Asia/Shanghai
+Baghdad|Iraq|Asia/Baghdad
+Hong Kong|Hong Kong|Asia/Hong_Kong
+Chennai|India|Asia/Kolkata
+Bengaluru|India|Asia/Kolkata
+Bangkok|Thailand|Asia/Bangkok
+Lahore|Pakistan|Asia/Karachi
+Chongqing|China|Asia/Shanghai
+Hyderabad|India|Asia/Kolkata
+Vijayawada|India|Asia/Kolkata
+Santiago|Chile|America/Santiago
+Miami|United States|America/New_York
+Belo Horizonte|Brazil|America/Sao_Paulo
+Madrid|Spain|Europe/Madrid
+Philadelphia|United States|America/New_York
+Ahmedabad|India|Asia/Kolkata
+Ho Chi Minh City|Vietnam|Asia/Ho_Chi_Minh
+Toronto|Canada|America/Toronto
+Singapore|Singapore|Asia/Singapore
+Luanda|Angola|Africa/Luanda
+Saint Petersburg|Russia|Europe/Moscow
+Barcelona|Spain|Europe/Madrid
+Haora|India|Asia/Kolkata
+Dallas|United States|America/Chicago
+Shenyang|China|Asia/Shanghai
+Khartoum|Sudan|Africa/Khartoum
+Pune|India|Asia/Kolkata
+Sydney|Australia|Australia/Sydney
+Dongguan|China|Asia/Shanghai
+Atlanta|United States|America/New_York
+Yangon|Myanmar|Asia/Yangon
+Boston|United States|America/New_York
+Riyadh|Saudi Arabia|Asia/Riyadh
+Houston|United States|America/Chicago
+Hanoi|Vietnam|Asia/Bangkok
+Washington, D.C.|United States|America/New_York
+Melbourne|Australia|Australia/Melbourne
+Guadalajara|Mexico|America/Mexico_City
+Alexandria|Egypt|Africa/Cairo
+Chengdu|China|Asia/Shanghai
+Detroit|United States|America/Detroit
+Xi'an|China|Asia/Shanghai
+Chittagong|Bangladesh|Asia/Dhaka
+Porto Alegre|Brazil|America/Sao_Paulo
+New Taipei|Taiwan|Asia/Taipei
+Surat|India|Asia/Kolkata
+Hechi|China|Asia/Shanghai
+Abidjan|Côte d’Ivoire|Africa/Abidjan
+Brasília|Brazil|America/Sao_Paulo
+Ankara|Türkiye|Europe/Istanbul
+Monterrey|Mexico|America/Monterrey
+Yokohama|Japan|Asia/Tokyo
+Nanjing|China|Asia/Shanghai
+Busan|South Korea|Asia/Seoul
+Montréal|Canada|America/Toronto
+Guiyang|China|Asia/Shanghai
+Recife|Brazil|America/Recife
+Kano|Nigeria|Africa/Lagos
+Harbin|China|Asia/Shanghai
+Fortaleza|Brazil|America/Fortaleza
+Ürümqi|China|Asia/Urumqi
+Ibadan|Nigeria|Africa/Lagos
+Phoenix|United States|America/Phoenix
+Zhangzhou|China|Asia/Shanghai
+Salvador|Brazil|America/Bahia
+San Francisco|United States|America/Los_Angeles
+Johannesburg|South Africa|Africa/Johannesburg
+Cape Town|South Africa|Africa/Johannesburg
+Berlin|Germany|Europe/Berlin
+Algiers|Algeria|Africa/Algiers
+Rome|Italy|Europe/Rome
+Pyongyang|North Korea|Asia/Pyongyang
+Medellín|Colombia|America/Bogota
+Kabul|Afghanistan|Asia/Kabul
+Athens|Greece|Europe/Athens
+Nagoya|Japan|Asia/Tokyo
+Changchun|China|Asia/Shanghai
+Casablanca|Morocco|Africa/Casablanca
+Dalian|China|Asia/Shanghai
+Kanpur|India|Asia/Kolkata
+Durban|South Africa|Africa/Johannesburg
+Tel Aviv|Israel|Asia/Jerusalem
+Addis Ababa|Ethiopia|Africa/Addis_Ababa
+Curitiba|Brazil|America/Sao_Paulo
+Seattle|United States|America/Los_Angeles
+Zibo|China|Asia/Shanghai
+Jeddah|Saudi Arabia|Asia/Riyadh
+Irvine|United States|America/Los_Angeles
+Nairobi|Kenya|Africa/Nairobi
+Hangzhou|China|Asia/Shanghai
+Caracas|Venezuela|America/Caracas
+Benoni|South Africa|Africa/Johannesburg
+Dubai|United Arab Emirates|Asia/Dubai
+Milan|Italy|Europe/Rome
+Stuttgart|Germany|Europe/Berlin
+Kunming|China|Asia/Shanghai
+Dar es Salaam|Tanzania|Africa/Dar_es_Salaam
+Jaipur|India|Asia/Kolkata
+San Diego|United States|America/Los_Angeles
+Taiyuan|China|Asia/Shanghai
+Frankfurt|Germany|Europe/Berlin
+Qingdao|China|Asia/Shanghai
+Surabaya|Indonesia|Asia/Jakarta
+Lisbon|Portugal|Europe/Lisbon
+Jinan|China|Asia/Shanghai
+Kyiv|Ukraine|Europe/Kyiv
+Fukuoka|Japan|Asia/Tokyo
+Campinas|Brazil|America/Sao_Paulo
+Kaohsiung|Taiwan|Asia/Taipei
+Quezon City|Philippines|Asia/Manila
+Katowice|Poland|Europe/Warsaw
+Aleppo|Syria|Asia/Damascus
+Lucknow|India|Asia/Kolkata
+Giza|Egypt|Africa/Cairo
+Zhengzhou|China|Asia/Shanghai
+Taichung|Taiwan|Asia/Taipei
+Incheon|South Korea|Asia/Seoul
+Faisalabad|Pakistan|Asia/Karachi
+Minneapolis|United States|America/Chicago
+Fuzhou|China|Asia/Shanghai
+Changsha|China|Asia/Shanghai
+Dakar|Senegal|Africa/Dakar
+Basrah|Iraq|Asia/Baghdad
+Mogadishu|Somalia|Africa/Mogadishu
+İzmir|Türkiye|Europe/Istanbul
+Xiangtan|China|Asia/Shanghai
+Daegu|South Korea|Asia/Seoul
+Lanzhou|China|Asia/Shanghai
+Sapporo|Japan|Asia/Tokyo
+Xiamen|China|Asia/Shanghai
+Guayaquil|Ecuador|America/Guayaquil
+George Town|Malaysia|Asia/Kuala_Lumpur
+San Juan|Puerto Rico|America/Puerto_Rico
+Mashhad|Iran|Asia/Tehran
+Damascus|Syria|Asia/Damascus
+Nagpur|India|Asia/Kolkata
+Huludao|China|Asia/Shanghai
+Shijiazhuang|China|Asia/Shanghai
+Tunis|Tunisia|Africa/Tunis
+Vienna|Austria|Europe/Vienna
+Jilin|China|Asia/Shanghai
+Omdurman|Sudan|Africa/Khartoum
+Bandung|Indonesia|Asia/Jakarta
+Cali|Colombia|America/Bogota
+Bekasi|Indonesia|Asia/Jakarta
+Mannheim|Germany|Europe/Berlin
+Wenzhou|China|Asia/Shanghai
+Nanchang|China|Asia/Shanghai
+Tampa|United States|America/New_York
+Vancouver|Canada|America/Vancouver
+Denver|United States|America/Denver
+Birmingham|United Kingdom|Europe/London
+Baltimore|United States|America/New_York
+Naples|Italy|Europe/Rome
+Sendai|Japan|Asia/Tokyo
+Manchester|United Kingdom|Europe/London
+Maracaibo|Venezuela|America/Caracas
+Santo Domingo|Dominican Republic|America/Santo_Domingo
+St. Louis|United States|America/Chicago
+Puebla|Mexico|America/Mexico_City
+Brisbane|Australia|Australia/Brisbane
+Tripoli|Libya|Africa/Tripoli
+Tashkent|Uzbekistan|Asia/Tashkent
+Nanchong|China|Asia/Shanghai
+Havana|Cuba|America/Havana
+Belém|Brazil|America/Belem
+Nanning|China|Asia/Shanghai
+Patna|India|Asia/Kolkata
+Zaozhuang|China|Asia/Shanghai
+Baku|Azerbaijan|Asia/Baku
+Accra|Ghana|Africa/Accra
+Yantai|China|Asia/Shanghai
+Medan|Indonesia|Asia/Jakarta
+Santa Cruz de la Sierra|Bolivia|America/La_Paz
+Xuzhou|China|Asia/Shanghai
+Linyi|China|Asia/Shanghai
+Kuwait City|Kuwait|Asia/Kuwait
+Dammam|Saudi Arabia|Asia/Riyadh
+Haikou|China|Asia/Shanghai
+Hiroshima|Japan|Asia/Tokyo
+Fort Lauderdale|United States|America/New_York
+Long Beach|United States|America/Los_Angeles
+Baotou|China|Asia/Shanghai
+Hefei|China|Asia/Shanghai
+Indore|India|Asia/Kolkata
+Goiânia|Brazil|America/Sao_Paulo
+Sanaa|Yemen|Asia/Aden
+Almaty|Kazakhstan|Asia/Almaty
+Port-au-Prince|Haiti|America/Port-au-Prince
+Haiphong|Vietnam|Asia/Bangkok
+Suzhou (Anhui)|China|Asia/Shanghai
+Nanyang|China|Asia/Shanghai
+Bucharest|Romania|Europe/Bucharest
+Ningbo|China|Asia/Shanghai
+Beirut|Lebanon|Asia/Beirut
+Douala|Cameroon|Africa/Douala
+Perth|Australia|Australia/Perth
+Cleveland|United States|America/New_York
+Tangshan|China|Asia/Shanghai
+Tainan|Taiwan|Asia/Taipei
+Portland|United States|America/Los_Angeles
+Datong|China|Asia/Shanghai
+Asunción|Paraguay|America/Asuncion
+Saidu Sharif|Pakistan|Asia/Karachi
+Rawalpindi|Pakistan|Asia/Karachi
+Pittsburgh|United States|America/New_York
+Las Vegas|United States|America/Los_Angeles
+Minsk|Belarus|Europe/Minsk
+Kyoto|Japan|Asia/Tokyo
+Barranquilla|Colombia|America/Bogota
+Shuyang|China|Asia/Shanghai
+Valencia|Venezuela|America/Caracas
+Conakry|Guinea|Africa/Conakry
+Hamburg|Germany|Europe/Berlin
+Vadodara|India|Asia/Kolkata
+Maracay|Venezuela|America/Caracas
+Manaus|Brazil|America/Manaus
+Shangqiu|China|Asia/Shanghai
+Wuxi|China|Asia/Shanghai
+Palembang|Indonesia|Asia/Jakarta
+San Bernardino|United States|America/Los_Angeles
+Brussels|Belgium|Europe/Brussels
+Essen|Germany|Europe/Berlin
+Budapest|Hungary|Europe/Budapest
+Mosul|Iraq|Asia/Baghdad
+Bhopal|India|Asia/Kolkata
+Hohhot|China|Asia/Shanghai
+Luoyang|China|Asia/Shanghai
+Santos|Brazil|America/Sao_Paulo
+Tianmen|China|Asia/Shanghai
+Warsaw|Poland|Europe/Warsaw
+Rabat|Morocco|Africa/Casablanca
+Vitória|Brazil|America/Sao_Paulo
+Quito|Ecuador|America/Guayaquil
+Antananarivo|Madagascar|Indian/Antananarivo
+Coimbatore|India|Asia/Kolkata
+Daqing|China|Asia/Shanghai
+Lu'an|China|Asia/Shanghai
+Wanzhou|China|Asia/Shanghai
+San Jose|United States|America/Los_Angeles
+Ecatepec de Morelos|Mexico|America/Mexico_City
+Turin|Italy|Europe/Rome
+Suzhou|China|Asia/Shanghai
+Ludhiana|India|Asia/Kolkata
+Kumasi|Ghana|Africa/Accra
+Qiqihar|China|Asia/Shanghai
+Anshan|China|Asia/Shanghai
+Cincinnati|United States|America/New_York
+Zhongli|Taiwan|Asia/Taipei
+Handan|China|Asia/Shanghai
+Tai'an|China|Asia/Shanghai
+Isfahan|Iran|Asia/Tehran
+Pretoria|South Africa|Africa/Johannesburg
+Yaoundé|Cameroon|Africa/Douala
+Sacramento|United States|America/Los_Angeles
+Shantou|China|Asia/Shanghai
+Agra|India|Asia/Kolkata
+La Paz|Bolivia|America/La_Paz
+Zhanjiang|China|Asia/Shanghai
+Kaduna|Nigeria|Africa/Lagos
+Kalyan|India|Asia/Kolkata
+Abuja|Nigeria|Africa/Lagos
+Phnom Penh|Cambodia|Asia/Phnom_Penh
+Harare|Zimbabwe|Africa/Harare
+Xiantao|China|Asia/Shanghai
+Khulna|Bangladesh|Asia/Dhaka
+Weifang|China|Asia/Shanghai
+Tijuana|Mexico|America/Tijuana
+Santiago de los Caballeros|Dominican Republic|America/Santo_Domingo
+Xinyang|China|Asia/Shanghai
+Luzhou|China|Asia/Shanghai
+Toluca|Mexico|America/Mexico_City
+Visakhapatnam|India|Asia/Kolkata
+Leeds|United Kingdom|Europe/London
+Kōbe|Japan|Asia/Tokyo
+Multan|Pakistan|Asia/Karachi
+Kochi|India|Asia/Kolkata
+Stockholm|Sweden|Europe/Stockholm
+Gujranwala|Pakistan|Asia/Karachi
+Montevideo|Uruguay|America/Montevideo
+Oakland|United States|America/Los_Angeles
+Niterói|Brazil|America/Sao_Paulo
+Ganzhou|China|Asia/Shanghai
+Florence|Italy|Europe/Rome
+Liuzhou|China|Asia/Shanghai
+Bamako|Mali|Africa/Bamako
+Bursa|Türkiye|Europe/Istanbul
+Virginia Beach|United States|America/New_York
+León|Mexico|America/Mexico_City
+Nashik|India|Asia/Kolkata
+San Antonio|United States|America/Chicago
+Fushun|China|Asia/Shanghai
+Changde|China|Asia/Shanghai
+Kansas City|United States|America/Chicago
+Daejeon|South Korea|Asia/Seoul
+Neijiang|China|Asia/Shanghai
+Quanzhou|China|Asia/Shanghai
+Kharkiv|Ukraine|Europe/Kyiv
+Kota Bharu|Malaysia|Asia/Kuala_Lumpur
+Hyderabad|Pakistan|Asia/Karachi
+Kuala Lumpur|Malaysia|Asia/Kuala_Lumpur
+Córdoba|Argentina|America/Argentina/Cordoba
+Lomé|Togo|Africa/Lome
+Huainan|China|Asia/Shanghai
+Doha|Qatar|Asia/Qatar
+Karaj|Iran|Asia/Tehran
+Maputo|Mozambique|Africa/Maputo
+Kathmandu|Nepal|Asia/Kathmandu
+Fort Worth|United States|America/Chicago
+Gwangju|South Korea|Asia/Seoul
+Kawasaki|Japan|Asia/Tokyo
+Indianapolis|United States|America/Indiana/Indianapolis
+San Salvador|El Salvador|America/El_Salvador
+Suining|China|Asia/Shanghai
+Lyon|France|Europe/Paris
+Kampala|Uganda|Africa/Kampala
+Novosibirsk|Russia|Asia/Novosibirsk
+Tabriz|Iran|Asia/Tehran
+The Hague|Netherlands|Europe/Amsterdam
+Davao|Philippines|Asia/Manila
+Marseille|France|Europe/Paris
+Meerut|India|Asia/Kolkata
+Mianyang|China|Asia/Shanghai
+Semarang|Indonesia|Asia/Jakarta
+Faridabad|India|Asia/Kolkata
+Milwaukee|United States|America/Chicago
+Mecca|Saudi Arabia|Asia/Riyadh
+Auckland|New Zealand|Pacific/Auckland
+Lubumbashi|Congo - Kinshasa|Africa/Lubumbashi
+Maanshan|China|Asia/Shanghai
+Brazzaville|Congo - Brazzaville|Africa/Brazzaville
+Yiyang|China|Asia/Shanghai
+Varanasi|India|Asia/Kolkata
+Orlando|United States|America/New_York
+Yekaterinburg|Russia|Asia/Yekaterinburg
+Ciudad Juárez|Mexico|America/Ciudad_Juarez
+Ghaziabad|India|Asia/Kolkata
+Heze|China|Asia/Shanghai
+Porto|Portugal|Europe/Lisbon
+Asansol|India|Asia/Kolkata
+Lusaka|Zambia|Africa/Lusaka
+Changzhou|China|Asia/Shanghai
+Sharjah|United Arab Emirates|Asia/Dubai
+Makassar|Indonesia|Asia/Makassar
+Peshawar|Pakistan|Asia/Karachi
+Jamshedpur|India|Asia/Kolkata
+Mandalay|Myanmar|Asia/Yangon
+Medina|Saudi Arabia|Asia/Riyadh
+Mbuji-Mayi|Congo - Kinshasa|Africa/Lubumbashi
+Madurai|India|Asia/Kolkata
+Adana|Türkiye|Europe/Istanbul
+Sheffield|United Kingdom|Europe/London
+Jabalpur|India|Asia/Kolkata
+San José|Costa Rica|America/Costa_Rica
+Panama City|Panama|America/Panama
+Nizhny Novgorod|Russia|Europe/Moscow
+Chifeng|China|Asia/Shanghai
+Providence|United States|America/New_York
+Duisburg|Germany|Europe/Berlin
+Amman|Jordan|Asia/Amman
+Munich|Germany|Europe/Berlin
+Belgrade|Serbia|Europe/Belgrade
+Columbus|United States|America/New_York
+Huai'an|China|Asia/Shanghai
+Rajkot|India|Asia/Kolkata
+West Palm Beach|United States|America/New_York
+Dhanbad|India|Asia/Kolkata
+Mudanjiang|China|Asia/Shanghai
+Shiraz|Iran|Asia/Tehran
+Geneva|Switzerland|Europe/Zurich
+Huzhou|China|Asia/Shanghai
+Adelaide|Australia|Australia/Adelaide
+Tianshui|China|Asia/Shanghai
+Liupanshui|China|Asia/Shanghai
+Düsseldorf|Germany|Europe/Berlin
+Maoming|China|Asia/Shanghai
+Seville|Spain|Europe/Madrid
+Amritsar|India|Asia/Kolkata
+Vila Velha|Brazil|America/Sao_Paulo
+Warangal|India|Asia/Kolkata
+Rosario|Argentina|America/Argentina/Cordoba
+Prayagraj|India|Asia/Kolkata
+Benin City|Nigeria|Africa/Lagos
+Maceió|Brazil|America/Maceio
+Jining|China|Asia/Shanghai
+Sofia|Bulgaria|Europe/Sofia
+Abbottabad|Pakistan|Asia/Karachi
+Benghazi|Libya|Africa/Tripoli
+Cilacap|Indonesia|Asia/Jakarta
+Prague|Czechia|Europe/Prague
+Raleigh|United States|America/New_York
+Austin|United States|America/Chicago
+Glasgow|United Kingdom|Europe/London
+Leshan|China|Asia/Shanghai
+Copenhagen|Denmark|Europe/Copenhagen
+Ouagadougou|Burkina Faso|Africa/Ouagadougou
+Ottawa|Canada|America/Toronto
+Shangrao|China|Asia/Shanghai
+Torreón|Mexico|America/Monterrey
+Srinagar|India|Asia/Kolkata
+Samara|Russia|Europe/Samara
+Omsk|Russia|Asia/Omsk
+Birmingham|United States|America/Chicago
+Yulin|China|Asia/Shanghai
+Namp’o|North Korea|Asia/Pyongyang
+Xianyang|China|Asia/Shanghai
+Cagayan de Oro|Philippines|Asia/Manila
+Can Tho|Vietnam|Asia/Ho_Chi_Minh
+Barquisimeto|Venezuela|America/Caracas
+Helsinki|Finland|Europe/Helsinki
+Kazan|Russia|Europe/Moscow
+Chhatrapati Sambhajinagar|India|Asia/Kolkata
+Calgary|Canada|America/Edmonton
+Nezahualcóyotl|Mexico|America/Mexico_City
+Zürich|Switzerland|Europe/Zurich
+Baoding|China|Asia/Shanghai
+Zigong|China|Asia/Shanghai
+Yerevan|Armenia|Asia/Yerevan
+Huambo|Angola|Africa/Luanda
+Ankang|China|Asia/Shanghai
+Tbilisi|Georgia|Asia/Tbilisi
+Ikare|Nigeria|Africa/Lagos
+Bhilai|India|Asia/Kolkata
+Jinhua|China|Asia/Shanghai
+Chelyabinsk|Russia|Asia/Yekaterinburg
+Natal|Brazil|America/Fortaleza
+Dushanbe|Tajikistan|Asia/Dushanbe
+Mesa|United States|America/Phoenix
+Changwon|South Korea|Asia/Seoul
+Memphis|United States|America/Chicago
+Zhuzhou|China|Asia/Shanghai
+Suwon|South Korea|Asia/Seoul
+Vereeniging|South Africa|Africa/Johannesburg
+Xiangyang|China|Asia/Shanghai
+Ulsan|South Korea|Asia/Seoul
+Zhucheng|China|Asia/Shanghai
+Dublin|Ireland|Europe/Dublin
+Edmonton|Canada|America/Edmonton
+Solapur|India|Asia/Kolkata
+Rostov-on-Don|Russia|Europe/Moscow
+Dnipro|Ukraine|Europe/Kyiv
+Xining|China|Asia/Shanghai
+Norfolk|United States|America/New_York
+Zhangjiakou|China|Asia/Shanghai
+Lille|France|Europe/Paris
+Ranchi|India|Asia/Kolkata
+Gaziantep|Türkiye|Europe/Istanbul
+Monrovia|Liberia|Africa/Monrovia
+São Luís|Brazil|America/Fortaleza
+Amsterdam|Netherlands|Europe/Amsterdam
+Jerusalem|Israel|Asia/Jerusalem
+Donetsk|Ukraine|Europe/Kyiv
+Guatemala City|Guatemala|America/Guatemala
+Florianópolis|Brazil|America/Sao_Paulo
+Zhuhai|China|Asia/Shanghai
+Gqeberha|South Africa|Africa/Johannesburg
+Jiamusi|China|Asia/Shanghai
+Port Harcourt|Nigeria|Africa/Lagos
+Ufa|Russia|Asia/Yekaterinburg
+Bridgeport|United States|America/New_York
+Hengyang|China|Asia/Shanghai
+Buffalo|United States|America/New_York
+Benxi|China|Asia/Shanghai
+Volgograd|Russia|Europe/Volgograd
+Haifa|Israel|Asia/Jerusalem
+Bucaramanga|Colombia|America/Bogota
+Rotterdam|Netherlands|Europe/Amsterdam
+Homs|Syria|Asia/Damascus
+Cologne|Germany|Europe/Berlin
+Qinhuangdao|China|Asia/Shanghai
+Fez|Morocco|Africa/Casablanca
+Cochabamba|Bolivia|America/La_Paz
+Yongzhou|China|Asia/Shanghai
+Baoshan|China|Asia/Shanghai
+Da Nang|Vietnam|Asia/Ho_Chi_Minh
+Aden|Yemen|Asia/Aden
+Managua|Nicaragua|America/Managua
+Kingston|Jamaica|America/Jamaica
+Erbil|Iraq|Asia/Baghdad
+Krasnoyarsk|Russia|Asia/Krasnoyarsk
+Nay Pyi Taw|Myanmar|Asia/Yangon
+Bishkek|Kyrgyzstan|Asia/Bishkek
+Klang|Malaysia|Asia/Kuala_Lumpur
+Mendoza|Argentina|America/Argentina/Mendoza
+Liverpool|United Kingdom|Europe/London
+Saratov|Russia|Europe/Saratov
+Tegucigalpa|Honduras|America/Tegucigalpa
+Ulan Bator|Mongolia|Asia/Ulaanbaatar
+Takeo|Cambodia|Asia/Phnom_Penh
+Arequipa|Peru|America/Lima
+Marrakesh|Morocco|Africa/Casablanca
+Valencia|Spain|Europe/Madrid
+Chihuahua|Mexico|America/Chihuahua
+Freetown|Sierra Leone|Africa/Freetown
+Johor Bahru|Malaysia|Asia/Kuala_Lumpur
+Mombasa|Kenya|Africa/Nairobi
+Cebu City|Philippines|Asia/Manila
+Muscat|Oman|Asia/Muscat
+Boumerdas|Algeria|Africa/Algiers
+San Miguel de Tucumán|Argentina|America/Argentina/Tucuman
+Cotonou|Benin|Africa/Porto-Novo
+Mérida|Mexico|America/Merida
+Niamey|Niger|Africa/Niamey
+Łódź|Poland|Europe/Warsaw
+Kraków|Poland|Europe/Warsaw
+Trujillo|Peru|America/Lima
+Kigali|Rwanda|Africa/Kigali
+Riga|Latvia|Europe/Riga
+Nottingham|United Kingdom|Europe/London
+Campo Grande|Brazil|America/Campo_Grande
+Ashgabat|Turkmenistan|Asia/Ashgabat
+N'Djamena|Chad|Africa/Ndjamena
+Hermosillo|Mexico|America/Hermosillo
+Rājshāhi|Bangladesh|Asia/Dhaka
+Bulawayo|Zimbabwe|Africa/Harare
+Zagreb|Croatia|Europe/Zagreb
+Sarajevo|Bosnia & Herzegovina|Europe/Sarajevo
+Culiacán|Mexico|America/Mazatlan
+Nouakchott|Mauritania|Africa/Nouakchott
+Pointe-Noire|Congo - Brazzaville|Africa/Brazzaville
+Colombo|Sri Lanka|Asia/Colombo
+Lilongwe|Malawi|Africa/Blantyre
+Oran|Algeria|Africa/Algiers
+Ulyanovsk|Russia|Europe/Ulyanovsk
+Al Aḩmadī|Kuwait|Asia/Kuwait
+Chisinau|Moldova|Europe/Chisinau
+Wrocław|Poland|Europe/Warsaw
+Tébessa|Algeria|Africa/Algiers
+Winnipeg|Canada|America/Winnipeg
+Cancún|Mexico|America/Cancun
+Djibouti|Djibouti|Africa/Djibouti
+Al Ḩudaydah|Yemen|Asia/Aden
+Ta‘izz|Yemen|Asia/Aden
+Abu Dhabi|United Arab Emirates|Asia/Dubai
+Islamabad|Pakistan|Asia/Karachi
+Barnaul|Russia|Asia/Barnaul
+Reynosa|Mexico|America/Matamoros
+Vladivostok|Russia|Asia/Vladivostok
+Irkutsk|Russia|Asia/Irkutsk
+Blantyre|Malawi|Africa/Blantyre
+Oslo|Norway|Europe/Oslo
+Libreville|Gabon|Africa/Libreville
+Chiclayo|Peru|America/Lima
+Göteborg|Sweden|Europe/Stockholm
+Kuching|Malaysia|Asia/Kuching
+Bouaké|Côte d’Ivoire|Africa/Abidjan
+Nyala|Sudan|Africa/Khartoum
+Asmara|Eritrea|Africa/Asmara
+Hamhŭng|North Korea|Asia/Pyongyang
+Santiago de Cuba|Cuba|America/Havana
+Pristina|Kosovo|Europe/Belgrade
+Bangui|Central African Republic|Africa/Bangui
+Vilnius|Lithuania|Europe/Vilnius
+Novokuznetsk|Russia|Asia/Novokuznetsk
+Kisangani|Congo - Kinshasa|Africa/Lubumbashi
+Port Said|Egypt|Africa/Cairo
+Beira|Mozambique|Africa/Maputo
+Touba|Senegal|Africa/Dakar
+Cuiabá|Brazil|America/Cuiaba
+Macau|Macao|Asia/Macau
+Salta|Argentina|America/Argentina/Salta
+Astrakhan|Russia|Europe/Astrakhan
+Port Sudan|Sudan|Africa/Khartoum
+San Pedro Sula|Honduras|America/Tegucigalpa
+Suez|Egypt|Africa/Cairo
+Tomsk|Russia|Asia/Tomsk
+Homyel'|Belarus|Europe/Minsk
+Hargeysa|Somalia|Africa/Mogadishu
+Skopje|North Macedonia|Europe/Skopje
+Mixco|Guatemala|America/Guatemala
+Ḩamāh|Syria|Asia/Damascus
+Antwerpen|Belgium|Europe/Brussels
+Kirov|Russia|Europe/Kirov
+Pontianak|Indonesia|Asia/Pontianak
+Karagandy|Kazakhstan|Asia/Almaty
+Juba|South Sudan|Africa/Juba
+San Juan|Argentina|America/Argentina/San_Juan
+Mawlamyine|Myanmar|Asia/Yangon
+Sunch’ŏn|North Korea|Asia/Pyongyang
+Garoua|Cameroon|Africa/Douala
+Mwanza|Tanzania|Africa/Dar_es_Salaam
+Kousséri|Cameroon|Africa/Douala
+Kaliningrad|Russia|Europe/Kaliningrad
+Toulouse|France|Europe/Paris
+Namangan|Uzbekistan|Asia/Tashkent
+Bratislava|Slovakia|Europe/Bratislava
+Shymkent|Kazakhstan|Asia/Almaty
+Gaza|Palestinian Territories|Asia/Gaza
+Villa Nueva|Guatemala|America/Guatemala
+Zanzibar|Tanzania|Africa/Dar_es_Salaam
+Kassala|Sudan|Africa/Khartoum
+Kitwe|Zambia|Africa/Lusaka
+Ndola|Zambia|Africa/Lusaka
+Tallinn|Estonia|Europe/Tallinn
+Kandahār|Afghanistan|Asia/Kabul
+Samut Prakan|Thailand|Asia/Bangkok
+Nampula|Mozambique|Africa/Maputo
+Bissau|Guinea-Bissau|Africa/Bissau
+Mişrātah|Libya|Africa/Tripoli
+Abomey-Calavi|Benin|Africa/Porto-Novo
+N’dalatando|Angola|Africa/Luanda
+Wellington|New Zealand|Pacific/Auckland
+Las Palmas de Gran Canaria|Spain|Atlantic/Canary
+Tirana|Albania|Europe/Tirane
+Kaunas|Lithuania|Europe/Vilnius
+Honolulu|United States|Pacific/Honolulu
+Brno|Czechia|Europe/Prague
+Mahilyow|Belarus|Europe/Minsk
+Canberra|Australia|Australia/Sydney
+Christchurch|New Zealand|Pacific/Auckland
+Manukau City|New Zealand|Pacific/Auckland
+Tamale|Ghana|Africa/Accra
+Bobo-Dioulasso|Burkina Faso|Africa/Ouagadougou
+Halifax|Canada|America/Halifax
+Taraz|Kazakhstan|Asia/Almaty
+Ambon|Indonesia|Asia/Jayapura
+Thessaloníki|Greece|Europe/Athens
+Ras Al Khaimah City|United Arab Emirates|Asia/Dubai
+Camagüey|Cuba|America/Havana
+Astana|Kazakhstan|Asia/Almaty
+Vitebsk|Belarus|Europe/Minsk
+Arusha|Tanzania|Africa/Dar_es_Salaam
+Plovdiv|Bulgaria|Europe/Sofia
+Chitungwiza|Zimbabwe|Africa/Harare
+Serekunda|Gambia|Africa/Banjul
+Simferopol|Ukraine|Europe/Simferopol
+Bujumbura|Burundi|Africa/Bujumbura
+Soyapango|El Salvador|America/El_Salvador
+San Miguelito|Panama|America/Panama
+Ciudad del Este|Paraguay|America/Asuncion
+Thiès|Senegal|Africa/Dakar
+Samarkand|Uzbekistan|Asia/Samarkand
+Holguín|Cuba|America/Havana
+Andijon|Uzbekistan|Asia/Tashkent
+Iaşi|Romania|Europe/Bucharest
+New Delhi|India|Asia/Kolkata
+Cluj-Napoca|Romania|Europe/Bucharest
+Timişoara|Romania|Europe/Bucharest
+Ganja|Azerbaijan|Asia/Baku
+Ostrava|Czechia|Europe/Prague
+Varna|Bulgaria|Europe/Sofia
+Antofagasta|Chile|America/Santiago
+Chita|Russia|Asia/Chita
+Irbid|Jordan|Asia/Amman
+Porto Velho|Brazil|America/Porto_Velho
+San Salvador de Jujuy|Argentina|America/Argentina/Jujuy
+Mazār-e Sharīf|Afghanistan|Asia/Kabul
+Malmö|Sweden|Europe/Stockholm
+Kyzylorda|Kazakhstan|Asia/Qyzylorda
+Winejok|South Sudan|Africa/Juba
+Anchorage|United States|America/Anchorage
+Viña del Mar|Chile|America/Santiago
+Utrecht|Netherlands|Europe/Amsterdam
+Port Moresby|Papua New Guinea|Pacific/Port_Moresby
+Valparaíso|Chile|America/Santiago
+Sfax|Tunisia|Africa/Tunis
+Cuenca|Ecuador|America/Guayaquil
+Herāt|Afghanistan|Asia/Kabul
+Ar Rayyān|Qatar|Asia/Qatar
+Ljubljana|Slovenia|Europe/Ljubljana
+Windhoek|Namibia|Africa/Windhoek
+Sumqayıt|Azerbaijan|Asia/Baku
+Aktobe|Kazakhstan|Asia/Aqtobe
+Nakuru|Kenya|Africa/Nairobi
+Rio Branco|Brazil|America/Rio_Branco
+Chimoio|Mozambique|Africa/Maputo
+Espoo|Finland|Europe/Helsinki
+Dire Dawa|Ethiopia|Africa/Addis_Ababa
+Port-de-Paix|Haiti|America/Port-au-Prince
+Niš|Serbia|Europe/Belgrade
+Udon Thani|Thailand|Asia/Bangkok
+Louisville|United States|America/Kentucky/Louisville
+Berbera|Somalia|Africa/Mogadishu
+Lankaran|Azerbaijan|Asia/Baku
+Seeb|Oman|Asia/Muscat
+Århus|Denmark|Europe/Copenhagen
+Djougou|Benin|Africa/Porto-Novo
+Košice|Slovakia|Europe/Bratislava
+Yakutsk|Russia|Asia/Yakutsk
+Boa Vista|Brazil|America/Boa_Vista
+Georgetown|Guyana|America/Guyana
+Kismayo|Somalia|Africa/Mogadishu
+Türkmenabat|Turkmenistan|Asia/Ashgabat
+Porto-Novo|Benin|Africa/Porto-Novo
+Takoradi|Ghana|Africa/Accra
+Gent|Belgium|Europe/Brussels
+Tripoli|Lebanon|Asia/Beirut
+Nassau|Bahamas|America/Nassau
+Sucre|Bolivia|America/La_Paz
+Ashdod|Israel|Asia/Jerusalem
+Paramaribo|Suriname|America/Paramaribo
+Graz|Austria|Europe/Vienna
+Banja Luka|Bosnia & Herzegovina|Europe/Sarajevo
+Dehiwala-Mount Lavinia|Sri Lanka|Asia/Colombo
+Chon Buri|Thailand|Asia/Bangkok
+Eldoret|Kenya|Africa/Nairobi
+San Pedro de Macorís|Dominican Republic|America/Santo_Domingo
+Hobart|Australia|Australia/Hobart
+Daloa|Côte d’Ivoire|Africa/Abidjan
+Mek'ele|Ethiopia|Africa/Addis_Ababa
+Novi Sad|Serbia|Europe/Belgrade
+Nazrēt|Ethiopia|Africa/Addis_Ababa
+Bergen|Norway|Europe/Oslo
+Tarhuna|Libya|Africa/Tripoli
+Kostanay|Kazakhstan|Asia/Qostanay
+La Romana|Dominican Republic|America/Santo_Domingo
+Gaborone|Botswana|Africa/Gaborone
+Lobito|Angola|Africa/Luanda
+Toamasina|Madagascar|Indian/Antananarivo
+Linz|Austria|Europe/Vienna
+Debrecen|Hungary|Europe/Budapest
+Bayamón|Puerto Rico|America/Puerto_Rico
+Tampere|Finland|Europe/Helsinki
+Nicosia|Cyprus|Asia/Nicosia
+Santo Domingo de los Colorados|Ecuador|America/Guayaquil
+Charleroi|Belgium|Europe/Brussels
+Oral|Kazakhstan|Asia/Oral
+Osh|Kyrgyzstan|Asia/Bishkek
+Pokhara|Nepal|Asia/Kathmandu
+Saskatoon|Canada|America/Regina
+Capiatá|Paraguay|America/Asuncion
+San-Pédro|Côte d’Ivoire|Africa/Abidjan
+Vientiane|Laos|Asia/Vientiane
+Laayoune|Western Sahara|Africa/El_Aaiun
+Palmas|Brazil|America/Araguaina
+Burgas|Bulgaria|Europe/Sofia
+Yamoussoukro|Côte d’Ivoire|Africa/Abidjan
+Klaipėda|Lithuania|Europe/Vilnius
+Zinder|Niger|Africa/Niamey
+Cork|Ireland|Europe/Dublin
+Vantaa|Finland|Europe/Helsinki
+Santarém|Brazil|America/Santarem
+Kabwe|Zambia|Africa/Lusaka
+San Fernando del Valle de Catamarca|Argentina|America/Argentina/Catamarca
+Petropavlovsk-Kamchatsky|Russia|Asia/Kamchatka
+Antsirabe|Madagascar|Indian/Antananarivo
+Moratuwa|Sri Lanka|Asia/Colombo
+Mutare|Zimbabwe|Africa/Harare
+San Luis|Argentina|America/Argentina/San_Luis
+Biratnagar|Nepal|Asia/Kathmandu
+Dodoma|Tanzania|Africa/Dar_es_Salaam
+Atyrau|Kazakhstan|Asia/Atyrau
+Amadora|Portugal|Europe/Lisbon
+Kutaisi|Georgia|Asia/Tbilisi
+Santa Ana|El Salvador|America/El_Salvador
+Yuzhno-Sakhalinsk|Russia|Asia/Sakhalin
+Split|Croatia|Europe/Zagreb
+Saint-Louis|Senegal|Africa/Dakar
+Mzuzu|Malawi|Africa/Blantyre
+Bo|Sierra Leone|Africa/Freetown
+Khān Yūnis|Palestinian Territories|Asia/Gaza
+Bata|Equatorial Guinea|Africa/Malabo
+Miskolc|Hungary|Europe/Budapest
+Prizren|Kosovo|Europe/Belgrade
+Carolina|Puerto Rico|America/Puerto_Rico
+Jaffna|Sri Lanka|Asia/Colombo
+Pátra|Greece|Europe/Athens
+Fianarantsoa|Madagascar|Indian/Antananarivo
+Daşoguz|Turkmenistan|Asia/Ashgabat
+Szeged|Hungary|Europe/Budapest
+Basel|Switzerland|Europe/Zurich
+Zenica|Bosnia & Herzegovina|Europe/Sarajevo
+Ḩawallī|Kuwait|Asia/Kuwait
+Pilsen|Czechia|Europe/Prague
+Sousse|Tunisia|Africa/Tunis
+Piraeus|Greece|Europe/Athens
+Sidon|Lebanon|Asia/Beirut
+Maradi|Niger|Africa/Niamey
+Şalālah|Oman|Asia/Muscat
+La Rioja|Argentina|America/Argentina/La_Rioja
+San Miguel|El Salvador|America/El_Salvador
+Malakal|South Sudan|Africa/Juba
+Hebron|Palestinian Territories|Asia/Hebron
+Tiraspol|Moldova|Europe/Chisinau
+Sihanoukville|Cambodia|Asia/Phnom_Penh
+Malabo|Equatorial Guinea|Africa/Malabo
+Port Louis|Mauritius|Indian/Mauritius
+Limassol|Cyprus|Asia/Nicosia
+Salzburg|Austria|Europe/Vienna
+Ponce|Puerto Rico|America/Puerto_Rico
+Battambang|Cambodia|Asia/Phnom_Penh
+Dili|Timor-Leste|Asia/Dili
+Uppsala|Sweden|Europe/Stockholm
+Gyumri|Armenia|Asia/Yerevan
+Kragujevac|Serbia|Europe/Belgrade
+Aktau|Kazakhstan|Asia/Aqtau
+Trondheim|Norway|Europe/Oslo
+Manama|Bahrain|Asia/Bahrain
+Gulu|Uganda|Africa/Kampala
+Boise|United States|America/Boise
+Odense|Denmark|Europe/Copenhagen
+Spanish Town|Jamaica|America/Jamaica
+Khujand|Tajikistan|Asia/Dushanbe
+Sikasso|Mali|Africa/Bamako
+León|Nicaragua|America/Managua
+Kenema|Sierra Leone|Africa/Freetown
+Tuzla|Bosnia & Herzegovina|Europe/Sarajevo
+Yuen Long Kau Hui|Hong Kong|Asia/Hong_Kong
+Rijeka|Croatia|Europe/Zagreb
+Şabāḩ as Sālim|Kuwait|Asia/Kuwait
+Choloma|Honduras|America/Tegucigalpa
+Jacmel|Haiti|America/Port-au-Prince
+Saint-Denis|Réunion|Indian/Reunion
+San Juan Sacatepéquez|Guatemala|America/Guatemala
+Podgorica|Montenegro|Europe/Podgorica
+Tyre|Lebanon|Asia/Beirut
+Moundou|Chad|Africa/Ndjamena
+Okap|Haiti|America/Port-au-Prince
+Birgañj|Nepal|Asia/Kathmandu
+Nzérékoré|Guinea|Africa/Conakry
+Šiauliai|Lithuania|Europe/Vilnius
+Nablus|Palestinian Territories|Asia/Hebron
+La Ceiba|Honduras|America/Tegucigalpa
+Masaya|Nicaragua|America/Managua
+Bimbo|Central African Republic|Africa/Bangui
+Darwin|Australia|Australia/Darwin
+Wau|South Sudan|Africa/Juba
+Chinandega|Nicaragua|America/Managua
+‘Ajlūn|Jordan|Asia/Amman
+Willemstad|Curaçao|America/Curacao
+Bălţi|Moldova|Europe/Chisinau
+Agadez|Niger|Africa/Niamey
+Aalborg|Denmark|Europe/Copenhagen
+Durrës|Albania|Europe/Tirane
+Batumi|Georgia|Asia/Tbilisi
+Bern|Switzerland|Europe/Zurich
+Stavanger|Norway|Europe/Oslo
+Braga|Portugal|Europe/Lisbon
+Kairouan|Tunisia|Africa/Tunis
+Lira|Uganda|Africa/Kampala
+Reykjavík|Iceland|Atlantic/Reykjavik
+Maseru|Lesotho|Africa/Maseru
+Sokodé|Togo|Africa/Lome
+Punta Arenas|Chile|America/Punta_Arenas
+Kindia|Guinea|Africa/Conakry
+Mary|Turkmenistan|Asia/Ashgabat
+Kankan|Guinea|Africa/Conakry
+Praia|Cape Verde|Atlantic/Cape_Verde
+Daugavpils|Latvia|Europe/Riga
+Beau Bassin-Rose Hill|Mauritius|Indian/Mauritius
+Manzini|Eswatini|Africa/Mbabane
+Bender|Moldova|Europe/Chisinau
+Vacoas|Mauritius|Indian/Mauritius
+Port-Gentil|Gabon|Africa/Libreville
+Moncton|Canada|America/Moncton
+Mopti|Mali|Africa/Bamako
+Sohar|Oman|Asia/Muscat
+Mitrovicë|Kosovo|Europe/Belgrade
+Sydney|Canada|America/Glace_Bay
+Kara|Togo|Africa/Lome
+Dolisie|Congo - Brazzaville|Africa/Brazzaville
+Male|Maldives|Indian/Maldives
+Portmore|Jamaica|America/Jamaica
+Sarh|Chad|Africa/Ndjamena
+Vanadzor|Armenia|Asia/Yerevan
+Tartu|Estonia|Europe/Tallinn
+Elbasan|Albania|Europe/Tirane
+Funchal|Portugal|Atlantic/Madeira
+Salto|Uruguay|America/Montevideo
+Koutiala|Mali|Africa/Bamako
+Saint-Paul|Réunion|Indian/Reunion
+St. John's|Canada|America/St_Johns
+Thimphu|Bhutan|Asia/Thimphu
+Bridgetown|Barbados|America/Barbados
+Mbarara|Uganda|Africa/Kampala
+Limpio|Paraguay|America/Asuncion
+Magadan|Russia|Asia/Magadan
+Maribor|Slovenia|Europe/Ljubljana
+Aqaba|Jordan|Asia/Amman
+Prešov|Slovakia|Europe/Bratislava
+Gjakovë|Kosovo|Europe/Belgrade
+Nouméa|New Caledonia|Pacific/Noumea
+Luimneach|Ireland|Europe/Dublin
+Fort-de-France|Martinique|America/Martinique
+Francistown|Botswana|Africa/Gaborone
+Butare|Rwanda|Africa/Kigali
+Vlorë|Albania|Europe/Tirane
+Pakse|Laos|Asia/Vientiane
+Osijek|Croatia|Europe/Zagreb
+Koidu|Sierra Leone|Africa/Freetown
+Gitarama|Rwanda|Africa/Kigali
+Koudougou|Burkina Faso|Africa/Ouagadougou
+Musanze|Rwanda|Africa/Kigali
+Bitola|North Macedonia|Europe/Skopje
+Al Farwānīyah|Kuwait|Asia/Kuwait
+Nitra|Slovakia|Europe/Bratislava
+Río Gallegos|Argentina|America/Argentina/Rio_Gallegos
+Liepāja|Latvia|Europe/Riga
+Thakhèk|Laos|Asia/Vientiane
+Curepipe|Mauritius|Indian/Mauritius
+Montego Bay|Jamaica|America/Jamaica
+David|Panama|America/Panama
+Sokhumi|Georgia|Asia/Tbilisi
+Zomba|Malawi|Africa/Blantyre
+Atakpamé|Togo|Africa/Lome
+Erdenet|Mongolia|Asia/Ulaanbaatar
+Ar Rifā‘|Bahrain|Asia/Bahrain
+Kŭlob|Tajikistan|Asia/Dushanbe
+Ceuta|Spain|Africa/Ceuta
+Brikama|Gambia|Africa/Banjul
+Suva|Fiji|Pacific/Fiji
+Arraiján|Panama|America/Panama
+Luxembourg|Luxembourg|Europe/Luxembourg
+Saint-Pierre|Réunion|Indian/Reunion
+Kumanovo|North Macedonia|Europe/Skopje
+Lae|Papua New Guinea|Pacific/Port_Moresby
+Mbabane|Eswatini|Africa/Mbabane
+Jalal-Abad|Kyrgyzstan|Asia/Bishkek
+Dakhla|Western Sahara|Africa/El_Aaiun
+Keren|Eritrea|Africa/Asmara
+Darhan|Mongolia|Asia/Ulaanbaatar
+Abéché|Chad|Africa/Ndjamena
+Prilep|North Macedonia|Europe/Skopje
+Paysandú|Uruguay|America/Montevideo
+Nouadhibou|Mauritania|Africa/Nouakchott
+Larnaca|Cyprus|Asia/Nicosia
+Muyinga|Burundi|Africa/Bujumbura
+Gaillimh|Ireland|Europe/Dublin
+Mindelo|Cape Verde|Atlantic/Cape_Verde
+Karakol|Kyrgyzstan|Asia/Bishkek
+Le Tampon|Réunion|Indian/Reunion
+Chaguanas|Trinidad & Tobago|America/Port_of_Spain
+Mbaïki|Central African Republic|Africa/Bangui
+Narva|Estonia|Europe/Tallinn
+Savannakhet|Laos|Asia/Vientiane
+Dār Kulayb|Bahrain|Asia/Bahrain
+Qŭrghonteppa|Tajikistan|Asia/Dushanbe
+Rivera|Uruguay|America/Montevideo
+Bandar Seri Begawan|Brunei|Asia/Brunei
+Molepolole|Botswana|Africa/Gaborone
+Limón|Costa Rica|America/Costa_Rica
+Les Abymes|Guadeloupe|America/Guadeloupe
+Berbérati|Central African Republic|Africa/Bangui
+Jelgava|Latvia|Europe/Riga
+Cayenne|French Guiana|America/Cayenne
+Belize City|Belize|America/Belize
+Ouahigouya|Burkina Faso|Africa/Ouagadougou
+Néma|Mauritania|Africa/Nouakchott
+Kayes|Congo - Brazzaville|Africa/Brazzaville
+Nikšić|Montenegro|Europe/Podgorica
+Rundu|Namibia|Africa/Windhoek
+Ushuaia|Argentina|America/Argentina/Ushuaia
+Mafeteng|Lesotho|Africa/Maseru
+Mon Repos|Trinidad & Tobago|America/Port_of_Spain
+Honiara|Solomon Islands|Pacific/Guadalcanal
+San Francisco|Costa Rica|America/Costa_Rica
+Kaédi|Mauritania|Africa/Nouakchott
+'Ali Sabieh|Djibouti|Africa/Djibouti
+Mamoudzou|Mayotte|Indian/Mayotte
+Selebi-Phikwe|Botswana|Africa/Gaborone
+São Tomé|São Tomé & Príncipe|Africa/Sao_Tome
+Madīnat Ḩamad|Bahrain|Asia/Bahrain
+Lautoka|Fiji|Pacific/Fiji
+Walvis Bay|Namibia|Africa/Windhoek
+Saint Croix|U.S. Virgin Islands|America/St_Thomas
+Port of Spain|Trinidad & Tobago|America/Port_of_Spain
+Saipan|Northern Mariana Islands|Pacific/Saipan
+Leribe|Lesotho|Africa/Maseru
+Alajuela|Costa Rica|America/Costa_Rica
+Lucaya|Bahamas|America/Nassau
+Kohtla-Järve|Estonia|Europe/Tallinn
+Gbarnga|Liberia|Africa/Monrovia
+Tung Chung|Hong Kong|Asia/Hong_Kong
+Dededo Village|Guam|Pacific/Guam
+Linden|Guyana|America/Guyana
+Franceville|Gabon|Africa/Libreville
+Moroni|Comoros|Indian/Comoro
+Famagusta|Cyprus|Asia/Famagusta
+Nadi|Fiji|Pacific/Fiji
+Gitega|Burundi|Africa/Bujumbura
+Hrazdan|Armenia|Asia/Yerevan
+Apia|Samoa|Pacific/Apia
+Tarawa|Kiribati|Pacific/Tarawa
+Arawa|Papua New Guinea|Pacific/Bougainville
+Le Lamentin|Martinique|America/Martinique
+Ruyigi|Burundi|Africa/Bujumbura
+Celje|Slovenia|Europe/Ljubljana
+Kranj|Slovenia|Europe/Ljubljana
+Port-Vila|Vanuatu|Pacific/Efate
+Rio Claro|Trinidad & Tobago|America/Port_of_Spain
+New Amsterdam|Guyana|America/Guyana
+Banjul|Gambia|Africa/Banjul
+Kakata|Liberia|Africa/Monrovia
+Mount Hagen|Papua New Guinea|Pacific/Port_Moresby
+Oshakati|Namibia|Africa/Windhoek
+Bensonville|Liberia|Africa/Monrovia
+Monaco|Monaco|Europe/Monaco
+Juneau|United States|America/Juneau
+Maputsoe|Lesotho|Africa/Maseru
+Kuala Belait|Brunei|Asia/Brunei
+Oyem|Gabon|Africa/Libreville
+Baie-Mahault|Guadeloupe|America/Guadeloupe
+Khovd|Mongolia|Asia/Hovd
+Seria|Brunei|Asia/Brunei
+Oranjestad|Aruba|America/Aruba
+Farafenni|Gambia|Africa/Banjul
+Faaa|French Polynesia|Pacific/Tahiti
+Umm Şalāl Muḩammad|Qatar|Asia/Qatar
+George Town|Cayman Islands|America/Cayman
+Le Gosier|Guadeloupe|America/Guadeloupe
+Esch-sur-Alzette|Luxembourg|Europe/Luxembourg
+Saint Helier|Jersey|Europe/Jersey
+Labasa|Fiji|Pacific/Fiji
+Hafnarfjörður|Iceland|Atlantic/Reykjavik
+Gibraltar|Gibraltar|Europe/Gibraltar
+Al Wakrah|Qatar|Asia/Qatar
+Papeete|French Polynesia|Pacific/Tahiti
+Matoury|French Guiana|America/Cayenne
+Douglas|Isle of Man|Europe/Isle_of_Man
+Punaauia|French Polynesia|Pacific/Tahiti
+Majuro|Marshall Islands|Pacific/Majuro
+Petit-Bourg|Guadeloupe|America/Guadeloupe
+Ebebiyin|Equatorial Guinea|Africa/Malabo
+Mont-Dore|New Caledonia|Pacific/Noumea
+Kingstown|St. Vincent & Grenadines|America/St_Vincent
+Saint-Laurent-du-Maroni|French Guiana|America/Cayenne
+Saint John’s|Antigua & Barbuda|America/Antigua
+Kourou|French Guiana|America/Cayenne
+Le Robert|Martinique|America/Martinique
+Moutsamoudou|Comoros|Indian/Comoro
+Whitehorse|Canada|America/Whitehorse
+Massawa|Eritrea|Africa/Asmara
+Victoria|Seychelles|Indian/Mahe
+Manuel Ojinaga|Mexico|America/Ojinaga
+Bafatá|Guinea-Bissau|Africa/Bissau
+Nuku‘alofa|Tonga|Pacific/Tongatapu
+Tadjourah|Djibouti|Africa/Djibouti
+Maliana|Timor-Leste|Asia/Dili
+Birkirkara|Malta|Europe/Malta
+Suai|Timor-Leste|Asia/Dili
+Punākha|Bhutan|Asia/Thimphu
+Mandan|United States|America/North_Dakota/New_Salem
+Assab|Eritrea|Africa/Asmara
+Yigo Village|Guam|Pacific/Guam
+Andorra la Vella|Andorra|Europe/Andorra
+Sainte-Marie|Martinique|America/Martinique
+Mezcales|Mexico|America/Bahia_Banderas
+Ponta Delgada|Portugal|Atlantic/Azores
+Castries|St. Lucia|America/St_Lucia
+Charlotte Amalie|U.S. Virgin Islands|America/St_Thomas
+Tamuning-Tumon-Harmon Village|Guam|Pacific/Guam
+Herceg Novi|Montenegro|Europe/Podgorica
+Pljevlja|Montenegro|Europe/Podgorica
+Dumbéa|New Caledonia|Pacific/Noumea
+Tutong|Brunei|Asia/Brunei
+Likisá|Timor-Leste|Asia/Dili
+Tsirang|Bhutan|Asia/Thimphu
+Lelydorp|Suriname|America/Paramaribo
+Koungou|Mayotte|Indian/Mayotte
+Broken Hill|Australia|Australia/Broken_Hill
+Dudelange|Luxembourg|Europe/Luxembourg
+Vincennes|United States|America/Indiana/Vincennes
+Obock|Djibouti|Africa/Djibouti
+Akureyri|Iceland|Atlantic/Reykjavik
+Fort St. John|Canada|America/Dawson_Creek
+Santa Maria|Cape Verde|Atlantic/Cape_Verde
+Eirunepé|Brazil|America/Eirunepe
+Phuntsholing|Bhutan|Asia/Thimphu
+Tuen Mun|Hong Kong|Asia/Hong_Kong
+San Ignacio|Belize|America/Belize
+Roseau|Dominica|America/Dominica
+Saint Peter Port|Guernsey|Europe/Guernsey
+Cova Figueira|Cape Verde|Atlantic/Cape_Verde
+Orange Walk|Belize|America/Belize
+San Nicolas|Aruba|America/Aruba
+Żabbar|Malta|Europe/Malta
+Ebaye|Marshall Islands|Pacific/Kwajalein
+San Jose Village|Northern Mariana Islands|Pacific/Saipan
+Fomboni|Comoros|Indian/Comoro
+Nuuk|Greenland|America/Nuuk
+Swift Current|Canada|America/Swift_Current
+Brokopondo|Suriname|America/Paramaribo
+Domoni|Comoros|Indian/Comoro
+Gabú|Guinea-Bissau|Africa/Bissau
+Mahina|French Polynesia|Pacific/Tahiti
+San Pawl il-Baħar|Malta|Europe/Malta
+Koror|Palau|Pacific/Palau
+Weno|Micronesia|Pacific/Chuuk
+Luganville|Vanuatu|Pacific/Efate
+Belmopan|Belize|America/Belize
+Avarua|Cook Islands|Pacific/Rarotonga
+Tórshavn|Faroe Islands|Atlantic/Faroe
+Nieuw Nickerie|Suriname|America/Paramaribo
+Basseterre|St. Kitts & Nevis|America/St_Kitts
+Santa Cruz|Aruba|America/Aruba
+West End|Bahamas|America/Nassau
+Bissorã|Guinea-Bissau|Africa/Bissau
+Païta|New Caledonia|Pacific/Noumea
+Betio Village|Kiribati|Pacific/Tarawa
+Anna Regina|Guyana|America/Guyana
+Pago Pago|American Samoa|Pacific/Pago_Pago
+Basse-Terre|Guadeloupe|America/Guadeloupe
+West Bay|Cayman Islands|America/Cayman
+Encamp|Andorra|Europe/Andorra
+Aconibe|Equatorial Guinea|Africa/Malabo
+Fuvahmulah|Maldives|Indian/Maldives
+Tāfuna|American Samoa|Pacific/Pago_Pago
+Mariehamn|Åland Islands|Europe/Mariehamn
+Malango|Solomon Islands|Pacific/Guadalcanal
+Laayoune Plage|Western Sahara|Africa/El_Aaiun
+Big Bend|Eswatini|Africa/Mbabane
+Bodden Town|Cayman Islands|America/Cayman
+Anadyr|Russia|Asia/Anadyr
+Labrador City|Canada|America/Goose_Bay
+Dembeni|Mayotte|Indian/Mayotte
+Hithadhoo|Maldives|Indian/Maldives
+Sada|Mayotte|Indian/Mayotte
+Malkerns|Eswatini|Africa/Mbabane
+Tofol|Micronesia|Pacific/Kosrae
+Kulhudhuffushi|Maldives|Indian/Maldives
+Serravalle|San Marino|Europe/San_Marino
+Żurrieq|Malta|Europe/Malta
+Puerto Ayora|Ecuador|Pacific/Galapagos
+Sitka|United States|America/Sitka
+Mosfellsbær|Iceland|Atlantic/Reykjavik
+Cul de Sac|Sint Maarten|America/Lower_Princes
+Road Town|British Virgin Islands|America/Tortola
+Cooper’s Town|Bahamas|America/Nassau
+Sant Julià de Lòria|Andorra|Europe/Andorra
+Lapaha|Tonga|Pacific/Tongatapu
+Iron Mountain|United States|America/Menominee
+Saint George's|Grenada|America/Grenada
+Santa Rita Village|Guam|Pacific/Guam
+Colonia|Micronesia|Pacific/Chuuk
+Ramsey|Isle of Man|Europe/Isle_of_Man
+Tell City|United States|America/Indiana/Tell_City
+Pétange|Luxembourg|Europe/Luxembourg
+Auki|Solomon Islands|Pacific/Guadalcanal
+Valletta|Malta|Europe/Malta
+Asau|Samoa|Pacific/Apia
+Saint-Pierre|St. Pierre & Miquelon|America/Miquelon
+Bikenibeu Village|Kiribati|Pacific/Tarawa
+Gizo|Solomon Islands|Pacific/Guadalcanal
+Iqaluit|Canada|America/Iqaluit
+Monticello|United States|America/Kentucky/Monticello
+Kolonia|Micronesia|Pacific/Pohnpei
+Gustavia|St. Barthélemy|America/St_Barthelemy
+Schaan|Liechtenstein|Europe/Vaduz
+Marigot|St. Martin|America/Marigot
+Sisimiut|Greenland|America/Nuuk
+Vaduz|Liechtenstein|Europe/Vaduz
+Sint Michiel Liber|Curaçao|America/Curacao
+Creston|Canada|America/Creston
+Klaksvík|Faroe Islands|Atlantic/Faroe
+Vieux Fort|St. Lucia|America/St_Lucia
+Fort Nelson|Canada|America/Fort_Nelson
+Mulifanua|Samoa|Pacific/Apia
+San Marino|San Marino|Europe/San_Marino
+Funafuti|Tuvalu|Pacific/Funafuti
+Balzers|Liechtenstein|Europe/Vaduz
+Ilulissat|Greenland|America/Nuuk
+Neiafu|Tonga|Pacific/Tongatapu
+Anse Boileau|Seychelles|Indian/Mahe
+Cascade|Seychelles|Indian/Mahe
+Leone|American Samoa|Pacific/Pago_Pago
+Eschen|Liechtenstein|Europe/Vaduz
+Saint-Augustin|Canada|America/Blanc-Sablon
+Nome|United States|America/Nome
+Peel|Isle of Man|Europe/Isle_of_Man
+Cockburn Town|Turks & Caicos Islands|America/Grand_Turk
+Jomala|Åland Islands|Europe/Mariehamn
+Speightstown|Barbados|America/Barbados
+Portsmouth|Dominica|America/Dominica
+Knox|United States|America/Indiana/Knox
+Port Erin|Isle of Man|Europe/Isle_of_Man
+Micoud|St. Lucia|America/St_Lucia
+Atikokan|Canada|America/Atikokan
+Beulah|United States|America/North_Dakota/Beulah
+Gouyave|Grenada|America/Grenada
+Hanga Roa|Chile|Pacific/Easter
+Qaqortoq|Greenland|America/Nuuk
+Kralendijk|Caribbean Netherlands|America/Kralendijk
+Inuvik|Canada|America/Inuvik
+Fernando de Noronha (Distrito Estadual)|Brazil|America/Noronha
+Norsup|Vanuatu|Pacific/Efate
+Vaini|Tonga|Pacific/Tongatapu
+Fig Tree|St. Kitts & Nevis|America/St_Kitts
+Soufrière|St. Lucia|America/St_Lucia
+Upper Hell's Gate|Caribbean Netherlands|America/Kralendijk
+Cruz Bay|U.S. Virgin Islands|America/St_Thomas
+Marigot|Dominica|America/Dominica
+Berekua|Dominica|America/Dominica
+Faleula|Samoa|Pacific/Apia
+Takamaka|Seychelles|Indian/Mahe
+All Saints|Antigua & Barbuda|America/Antigua
+Grenville|Grenada|America/Grenada
+Saint Paul’s|St. Kitts & Nevis|America/St_Kitts
+Barber|Curaçao|America/Curacao
+Finström|Åland Islands|Europe/Mariehamn
+Winamac|United States|America/Indiana/Winamac
+Arijejen|Nauru|Pacific/Nauru
+Pas de la Casa|Andorra|Europe/Andorra
+Petersburg|United States|America/Indiana/Petersburg
+Rankin Inlet|Canada|America/Rankin_Inlet
+Middle Island|St. Kitts & Nevis|America/St_Kitts
+Oistins|Barbados|America/Barbados
+Stanley|Falkland Islands|Atlantic/Stanley
+Arno|Marshall Islands|Pacific/Majuro
+Longyearbyen|Svalbard & Jan Mayen|Arctic/Longyearbyen
+The Valley|Anguilla|America/Anguilla
+Port-Olry|Vanuatu|Pacific/Efate
+Saint George|Bermuda|Atlantic/Bermuda
+Tabwakea Village|Kiribati|Pacific/Kiritimati
+Lemland|Åland Islands|Europe/Mariehamn
+Bathsheba|Barbados|America/Barbados
+Atuona|French Polynesia|Pacific/Marquesas
+Georgetown|St. Vincent & Grenadines|America/St_Vincent
+Vevay|United States|America/Indiana/Vevay
+Bolands|Antigua & Barbuda|America/Antigua
+East End|Cayman Islands|America/Cayman
+Vágur|Faroe Islands|Atlantic/Faroe
+Fuglafjørður|Faroe Islands|Atlantic/Faroe
+Dorp Rincón|Caribbean Netherlands|America/Kralendijk
+Büsingen|Germany|Europe/Busingen
+Metlakatla|United States|America/Metlakatla
+Philipsburg|Sint Maarten|America/Lower_Princes
+Codrington|Antigua & Barbuda|America/Antigua
+Saint David’s|Grenada|America/Grenada
+Dawson City|Canada|America/Dawson
+Kugluktuk|Canada|America/Cambridge_Bay
+McMurdo Station|Antarctica|Antarctica/McMurdo
+Jabor|Marshall Islands|Pacific/Majuro
+Mata-Utu|Wallis & Futuna|Pacific/Wallis
+Santo António|São Tomé & Príncipe|Africa/Sao_Tome
+Miquelon|St. Pierre & Miquelon|America/Miquelon
+Rikitea|French Polynesia|Pacific/Gambier
+Yaren|Nauru|Pacific/Nauru
+Oranjestad|Caribbean Netherlands|America/Kralendijk
+Hagåtña|Guam|Pacific/Guam
+Biabou|St. Vincent & Grenadines|America/St_Vincent
+Brades|Montserrat|America/Montserrat
+Barrouallie|St. Vincent & Grenadines|America/St_Vincent
+Blowing Point Village|Anguilla|America/Anguilla
+Hamilton|Bermuda|Atlantic/Bermuda
+Kingston|Norfolk Island|Pacific/Norfolk
+Ta`ū|American Samoa|Pacific/Pago_Pago
+Vatican City|Vatican City|Europe/Vatican
+Kloulklubed|Palau|Pacific/Palau
+Jamestown|St. Helena|Atlantic/St_Helena
+English|United States|America/Indiana/Marengo
+Alofi|Niue|Pacific/Niue
+Savave Village|Tuvalu|Pacific/Funafuti
+Ulimang|Palau|Pacific/Palau
+Center|United States|America/North_Dakota/Center
+Georgetown|St. Helena|Atlantic/St_Helena
+Atafu Village|Tokelau|Pacific/Fakaofo
+Flying Fish Cove|Christmas Island|Indian/Christmas
+Mengellang|Palau|Pacific/Palau
+Leava|Wallis & Futuna|Pacific/Wallis
+Nukunonu|Tokelau|Pacific/Fakaofo
+Tanrake Village|Tuvalu|Pacific/Funafuti
+Waitangi|New Zealand|Pacific/Chatham
+Edinburgh of the Seven Seas|St. Helena|Atlantic/St_Helena
+Toga Village|Tuvalu|Pacific/Funafuti
+Alo|Wallis & Futuna|Pacific/Wallis
+West Island|Cocos (Keeling) Islands|Indian/Cocos
+Fale old settlement|Tokelau|Pacific/Fakaofo
+Adamstown|Pitcairn Islands|Pacific/Pitcairn
+Port-aux-Français|French Southern Territories|Indian/Kerguelen
+Olonkinbyen|Svalbard & Jan Mayen|Arctic/Longyearbyen
+Grytviken|South Georgia & South Sandwich Islands|Atlantic/South_Georgia
+West End Village|Anguilla|America/Anguilla
+Island Harbour|Anguilla|America/Anguilla
+Casey|Antarctica|Antarctica/Casey
+Davis|Antarctica|Antarctica/Davis
+Dumont d'Urville|Antarctica|Antarctica/DumontDUrville
+Mawson|Antarctica|Antarctica/Mawson
+Palmer|Antarctica|Antarctica/Palmer
+Rothera|Antarctica|Antarctica/Rothera
+Syowa|Antarctica|Antarctica/Syowa
+Troll|Antarctica|Antarctica/Troll
+Vostok|Antarctica|Antarctica/Vostok
+Lord Howe|Australia|Australia/Lord_Howe
+Macquarie|Australia|Antarctica/Macquarie
+Lindeman|Australia|Australia/Lindeman
+Eucla|Australia|Australia/Eucla
+Chagos|British Indian Ocean Territory|Indian/Chagos
+Resolute|Canada|America/Resolute
+Coyhaique|Chile|America/Coyhaique
+Danmarkshavn|Greenland|America/Danmarkshavn
+Scoresbysund|Greenland|America/Scoresbysund
+Thule|Greenland|America/Thule
+Torteval|Guernsey|Europe/Guernsey
+St Anne|Guernsey|Europe/Guernsey
+Kanton|Kiribati|Pacific/Kanton
+Palikir - National Government Center|Micronesia|Pacific/Pohnpei
+Plymouth|Montserrat|America/Montserrat
+Ngerulmud|Palau|Pacific/Palau
+Khandyga|Russia|Asia/Khandyga
+Ust-Nera|Russia|Asia/Ust-Nera
+Srednekolymsk|Russia|Asia/Srednekolymsk
+Trindade|São Tomé & Príncipe|Africa/Sao_Tome
+São João dos Angolares|São Tomé & Príncipe|Africa/Sao_Tome
+Midway|U.S. Outlying Islands|Pacific/Midway
+Wake|U.S. Outlying Islands|Pacific/Wake
+Yakutat|United States|America/Yakutat
+Adak|United States|America/Adak
+</script>
+</body>
+</html>
