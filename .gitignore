@@ -1,0 +1,4 @@
+tools/input/
+tools/output/
+tools/node_modules/
+tools/package-lock.json

@@ -4,9 +4,24 @@ A minimal world clock in one HTML file. Pick cities from a list of 1,330, set a 
 
 Live: https://wzhang40.github.io/world-clock/
 
-- **One file, no dependencies.** Plain HTML, CSS and JavaScript, using the browser's built-in time-zone data. It works in iOS Lockdown Mode.
+- **One file, no dependencies.** Plain HTML, CSS and JavaScript, using the browser's built-in time-zone data. It uses nothing that iOS Lockdown Mode turns off.
 - **Safe by design.** A Content Security Policy lets only the page's own script and styles run, matched by SHA-256 fingerprint. The page loads nothing from other sites, sends nothing anywhere, and never turns text into HTML.
 - **Your list stays on your device**, in the browser's local storage.
+
+## How it works
+
+[TUTORIAL.md](TUTORIAL.md) explains the design, the safety model, how a time set in one city is converted for the others, and every line of `index.html`.
+
+## What's here
+
+| Path | What it is |
+| --- | --- |
+| `index.html` | The whole app |
+| `TUTORIAL.md` | Design and line-by-line explanation |
+| `tests/` | Checks for the time conversion, the safety rules and city list, and the tutorial's code excerpts |
+| `tools/` | Scripts that build and check the city list ([how to use them](tools/README.md)) |
+| `SECURITY.md` | The safety model in brief, and how to report a problem |
+| `.nojekyll` | Tells GitHub Pages to serve the files exactly as they are |
 
 ## Editing
 
@@ -18,6 +33,14 @@ If you change the script or the styles, update their fingerprints in line 5, or 
 python3 -c "import re,hashlib,base64;h=open('index.html',encoding='utf-8').read();[print(t+':','sha256-'+base64.b64encode(hashlib.sha256(re.search('<'+t+'>(.*?)</'+t+'>',h,re.S).group(1).encode()).digest()).decode()) for t in ('script','style')]"
 ```
 
-## Data
+Then run the checks with Node.js 18 or later:
 
-City list adapted from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and [Natural Earth](https://www.naturalearthdata.com/) (public domain). Time-zone rules come from the browser.
+```bash
+node --test
+```
+
+## Licence and data
+
+The code is released under the [MIT Licence](LICENSE).
+
+The city list is adapted from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and [Natural Earth](https://www.naturalearthdata.com/) (public domain). Time-zone rules come from the browser.
