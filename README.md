@@ -22,6 +22,9 @@ Live: https://wzhang40.github.io/world-clock/
 | `tools/` | Scripts that build and check the city list ([how to use them](tools/README.md)) |
 | `SECURITY.md` | The safety model in brief, and how to report a problem |
 | `first-version/` | The first, fuller design (offline app with a day strip), archived. Live at [/first-version/](https://wzhang40.github.io/world-clock/first-version/) |
+| `DECISIONS.md` | Each major design decision, with the options and trade-offs |
+| `LESSONS.md` | What building this taught |
+| `CLAUDE.md` | Working notes for Claude: what must stay true, and what to run |
 | `.nojekyll` | Tells GitHub Pages to serve the files exactly as they are |
 
 ## Editing
@@ -39,6 +42,10 @@ Then run the checks with Node.js 18 or later:
 ```bash
 node --test
 ```
+
+## How it's made
+
+It follows the principles in [wzhang40/workbench](https://github.com/wzhang40/workbench/blob/main/PRINCIPLES.md): safety first, the core function and nothing more, simple enough to check, and portable.
 
 ## Licence and data
 
