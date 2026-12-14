@@ -1,0 +1,1397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-j4vIIORwnPPoEUf+tl9RL7+kF4FqBZ++BUX+k8DREXQ='; style-src 'sha256-cRLBQJVy4r+ax6HRg5ftVnCHVoHZgutg1YXodLiV4xM='; img-src 'self'; manifest-src 'self'; worker-src 'self'; child-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types worldclock">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Compare the time in cities around the world. Set a time in one city and see it everywhere else. Works offline.">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1424" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="World Clock">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>World Clock</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #eef1f5;
+  --sheet: #ffffff;
+  --ink: #142033;
+  --muted: #566577;
+  --line: #d7dde5;
+  --line-strong: #b9c2ce;
+  --hover: #f1f4f8;
+  --action: #2443c4;
+  --action-ink: #ffffff;
+  --action-soft: #e8edfc;
+  --action-line: #c3cff5;
+  --signal: #d0341f;
+  --danger: #b42318;
+  --badge: #fbe7b5;
+  --night: #24345c;
+  --dawn: #e59a45;
+  --day: #f5d36f;
+  --toast-action: #ffd36b;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0c1424;
+    --sheet: #131e33;
+    --ink: #e7ecf3;
+    --muted: #9ba8b9;
+    --line: #25334d;
+    --line-strong: #3a4a68;
+    --hover: #1a2742;
+    --action: #8fa8ff;
+    --action-ink: #0c1424;
+    --action-soft: #18264a;
+    --action-line: #2f4482;
+    --signal: #ff6b57;
+    --danger: #ff8a7a;
+    --badge: #4a3a12;
+    --night: #33477a;
+    --dawn: #c98540;
+    --day: #e3c164;
+    --toast-action: #2443c4;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.45 var(--font);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.app { max-width: 42rem; margin: 0 auto; padding: 1.25rem 1rem 7rem; }
+
+/* Header */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+h1 { font-size: 1.375rem; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+.seg {
+  display: inline-flex; padding: 3px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--sheet);
+}
+.seg button {
+  min-width: 3.25rem; min-height: 38px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); font-weight: 600; font-size: 0.875rem; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+.toolbar { display: flex; gap: 0.5rem; margin-top: 1rem; flex-wrap: wrap; }
+.btn {
+  min-height: 44px; padding: 0 1rem; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--sheet); color: var(--ink); font-weight: 600;
+}
+.btn.primary { background: var(--action); color: var(--action-ink); border-color: transparent; }
+.btn.small { min-height: 40px; padding: 0 0.8rem; font-size: 0.875rem; }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+#editBtn[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: transparent; }
+
+/* Add a city */
+.addpanel {
+  margin-top: 1rem; padding: 1rem; border-radius: 16px;
+  background: var(--sheet); border: 1px solid var(--line);
+}
+.addpanel label { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+.searchrow { display: flex; gap: 0.5rem; }
+input {
+  -webkit-appearance: none; appearance: none;
+  font: inherit; font-size: 1rem; color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--line-strong); border-radius: 10px;
+  min-height: 44px; padding: 0.45rem 0.65rem; width: 100%; min-width: 0; display: block; text-align: left;
+}
+.hint { color: var(--muted); font-size: 0.875rem; margin: 0.7rem 0 0; }
+.results { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.result {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; align-items: center;
+  width: 100%; min-height: 48px; padding: 0.45rem 0.6rem; border: 0; border-radius: 10px;
+  background: transparent; text-align: left; cursor: pointer;
+}
+.result .rn { font-weight: 600; overflow-wrap: anywhere; }
+.result .rc { grid-column: 1; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.result .ro { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.result:disabled { cursor: default; opacity: 0.55; }
+
+/* Mode */
+.status { margin: 1.1rem 0 0.75rem; }
+.live { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; color: var(--muted); font-size: 0.875rem; }
+.live strong { color: var(--ink); font-weight: 600; }
+.dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--signal); flex: none; }
+.custom {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.75rem 0.9rem; border-radius: 12px; background: var(--action-soft); border: 1px solid var(--action-line);
+}
+.custom p { margin: 0; }
+.custom .caption { color: var(--muted); font-size: 0.875rem; }
+
+/* Clock rows */
+.clocks {
+  list-style: none; margin: 0; padding: 0; overflow: hidden;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 16px;
+}
+.row {
+  position: relative; display: grid; column-gap: 1rem; padding: 1rem 1rem 1.15rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "place time" "when meta" "strip strip" "tools tools" "editor editor";
+}
+.row + .row { border-top: 1px solid var(--line); }
+.row.is-ref { box-shadow: inset 4px 0 0 var(--action); }
+.place { grid-area: place; min-width: 0; }
+.name { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.sub { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8125rem; }
+.sub .off { margin-left: 0.6em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.time {
+  grid-area: time; justify-self: end; align-self: start; cursor: pointer;
+  margin: -0.2rem -0.3rem 0 0; padding: 0 0.3rem; border: 0; border-radius: 10px; background: transparent;
+  font-size: clamp(2rem, 8.6vw, 2.75rem); font-weight: 300; line-height: 1.1; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+}
+.time .sec { font-size: 0.5em; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.time .ap { font-size: 0.42em; font-weight: 600; letter-spacing: 0.02em; }
+.when { grid-area: when; margin: 0.35rem 0 0; font-size: 0.9375rem; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.badge { font-size: 0.75rem; font-weight: 600; padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--badge); }
+.meta { grid-area: meta; justify-self: end; margin: 0.35rem 0 0; font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-ref .meta { color: var(--action); font-weight: 600; }
+
+/* The day strip: midnight to midnight, with a marker at the city's current time.
+   Stacked rows line the markers up, so time differences can be seen at a glance. */
+.strip {
+  grid-area: strip; position: relative; height: 6px; margin-top: 0.8rem; border-radius: 3px;
+  background: linear-gradient(90deg, var(--night) 0%, var(--night) 21%, var(--dawn) 27%, var(--day) 33%,
+    var(--day) 71%, var(--dawn) 77%, var(--night) 83%, var(--night) 100%);
+}
+.mark {
+  position: absolute; top: -5px; left: 0; width: 3px; height: 16px; margin-left: -1.5px;
+  border-radius: 2px; background: var(--signal); box-shadow: 0 0 0 2px var(--sheet);
+}
+.tools { grid-area: tools; display: none; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.9rem; }
+.is-editing .tools { display: flex; }
+
+/* Set-time editor */
+.editor {
+  grid-area: editor; margin-top: 0.95rem; padding: 0.9rem; border-radius: 12px;
+  background: var(--paper); border: 1px solid var(--line);
+}
+.ed-title { margin: 0 0 0.65rem; font-weight: 600; }
+.ed-title:focus { outline: none; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.6rem; }
+.fields label { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-top: 0.7rem; }
+.steps .btn { padding: 0 0.4rem; }
+.note { margin: 0.7rem 0 0; font-size: 0.875rem; }
+.note:empty { display: none; }
+.ed-actions { display: flex; justify-content: flex-end; margin-top: 0.75rem; }
+
+.empty { text-align: center; padding: 2rem 1rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; }
+.empty p { margin: 0 0 1rem; color: var(--muted); }
+.boot { padding: 1rem; border-radius: 12px; background: var(--sheet); border: 1px solid var(--line); }
+
+.foot { margin-top: 2rem; color: var(--muted); font-size: 0.8125rem; }
+.foot p { margin: 0.3rem 0; }
+.linkbtn {
+  min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--action); font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+}
+.toast {
+  position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 1rem; max-width: calc(100% - 2rem); width: max-content;
+  padding: 0.5rem 0.5rem 0.5rem 1rem; border-radius: 12px; background: var(--ink); color: var(--sheet);
+  box-shadow: 0 6px 24px rgba(10, 20, 40, 0.28);
+}
+.toast button { min-height: 40px; padding: 0 0.7rem; border: 0; background: transparent; color: var(--toast-action); font-weight: 700; cursor: pointer; }
+
+@media (hover: hover) {
+  .time:hover, .result:not(:disabled):hover { background: var(--hover); }
+}
+@media (max-width: 30rem) {
+  .steps { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 22rem) {
+  .row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "place" "time" "when" "meta" "strip" "tools" "editor"; }
+  .time, .meta { justify-self: start; }
+  .fields { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<main class="app" id="app">
+  <header class="top">
+    <h1>World Clock</h1>
+    <div class="seg" role="group" aria-label="Clock format">
+      <button type="button" id="fmt12" aria-pressed="false">12h</button>
+      <button type="button" id="fmt24" aria-pressed="true">24h</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <button type="button" class="btn primary" id="addBtn" aria-expanded="false" aria-controls="addPanel">Add city</button>
+    <button type="button" class="btn" id="editBtn" aria-pressed="false">Edit list</button>
+  </div>
+
+  <section class="addpanel" id="addPanel" aria-label="Add a city" hidden>
+    <label for="q">Find a city, country or time zone</label>
+    <div class="searchrow">
+      <input id="q" type="search" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+      <button type="button" class="btn" id="addDone">Done</button>
+    </div>
+    <p class="hint" id="addHint"></p>
+    <ul class="results" id="results"></ul>
+  </section>
+
+  <div class="status">
+    <p class="live" id="liveBar" tabindex="-1"><span class="dot" aria-hidden="true"></span><strong>Live</strong><span id="liveCaption">Differences are from your local time. Tap a time to change it.</span></p>
+    <div class="custom" id="customBar" hidden>
+      <div>
+        <p id="customText"></p>
+        <p class="caption" id="customCaption"></p>
+      </div>
+      <button type="button" class="btn primary" id="nowBtn">Back to now</button>
+    </div>
+  </div>
+
+  <p class="boot" id="boot">Starting the clock. If this message stays, your browser blocked the app’s script.</p>
+  <noscript><p class="boot">World Clock needs JavaScript to run.</p></noscript>
+
+  <ul class="clocks" id="clocks" aria-label="Cities" hidden></ul>
+
+  <div class="empty" id="empty" hidden>
+    <p>Your list is empty.</p>
+    <button type="button" class="btn primary" id="emptyAdd">Add city</button>
+  </div>
+
+  <div id="editorHome">
+    <div class="editor" id="editor" hidden>
+      <p class="ed-title" id="edTitle" tabindex="-1"></p>
+      <div class="fields">
+        <label>Date<input id="edDate" type="date" min="1900-01-01" max="2200-12-31" required></label>
+        <label>Time<input id="edTime" type="time" step="60" required></label>
+      </div>
+      <div class="steps" id="steps" role="group" aria-label="Adjust the time">
+        <button type="button" class="btn small" data-step="-h">−1 hour</button>
+        <button type="button" class="btn small" data-step="+h">+1 hour</button>
+        <button type="button" class="btn small" data-step="-d">−1 day</button>
+        <button type="button" class="btn small" data-step="+d">+1 day</button>
+      </div>
+      <p class="note" id="edNote" role="status"></p>
+      <div class="ed-actions"><button type="button" class="btn primary" id="edDone">Done</button></div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <p id="offlineState"></p>
+    <p id="storageState">Your list is saved on this device only. The app sends nothing anywhere.</p>
+    <button type="button" class="linkbtn" id="resetBtn">Reset list</button>
+  </footer>
+</main>
+
+<div class="toast" id="toast" hidden>
+  <span id="toastText"></span>
+  <button type="button" id="toastUndo">Undo</button>
+</div>
+<div class="sr-only" id="announcer" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // Security notes
+  // - Every string from data or the user is written with textContent; the app never builds HTML.
+  // - No eval, no network requests, no third-party code. The CSP above enforces this.
+  // - Saved data is validated before use; anything unexpected is dropped.
+
+  var MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
+  var STORE_KEY = 'worldclock:v1';
+  var MAX_CITIES = 40;
+  var MIN_YEAR = 1900, MAX_YEAR = 2200;
+  var LOCAL_NAME = 'Local time';
+  var DEFAULTS = ['London', 'New York', 'Tokyo'];
+  var POPULAR = ['London', 'New York', 'Tokyo', 'Paris', 'Sydney', 'Singapore', 'Dubai', 'Los Angeles',
+    'Hong Kong', 'Berlin', 'Mumbai', 'São Paulo', 'UTC'];
+
+  // name|country|IANA zone (fallback IDs after a comma, for older browsers)
+  var CITY_DATA = [
+    'UTC|Coordinated Universal Time|UTC',
+    'Abidjan|Côte d’Ivoire|Africa/Abidjan', 'Accra|Ghana|Africa/Accra', 'Addis Ababa|Ethiopia|Africa/Addis_Ababa',
+    'Algiers|Algeria|Africa/Algiers', 'Cairo|Egypt|Africa/Cairo', 'Cape Town|South Africa|Africa/Johannesburg',
+    'Casablanca|Morocco|Africa/Casablanca', 'Dakar|Senegal|Africa/Dakar', 'Dar es Salaam|Tanzania|Africa/Dar_es_Salaam',
+    'Harare|Zimbabwe|Africa/Harare', 'Johannesburg|South Africa|Africa/Johannesburg', 'Kampala|Uganda|Africa/Kampala',
+    'Khartoum|Sudan|Africa/Khartoum', 'Kigali|Rwanda|Africa/Kigali', 'Kinshasa|DR Congo|Africa/Kinshasa',
+    'Lagos|Nigeria|Africa/Lagos', 'Luanda|Angola|Africa/Luanda', 'Lusaka|Zambia|Africa/Lusaka',
+    'Maputo|Mozambique|Africa/Maputo', 'Nairobi|Kenya|Africa/Nairobi', 'Tunis|Tunisia|Africa/Tunis',
+    'Windhoek|Namibia|Africa/Windhoek', 'Antananarivo|Madagascar|Indian/Antananarivo',
+    'Port Louis|Mauritius|Indian/Mauritius', 'Malé|Maldives|Indian/Maldives',
+    'Anchorage|United States|America/Anchorage', 'Atlanta|United States|America/New_York',
+    'Austin|United States|America/Chicago', 'Boise|United States|America/Boise', 'Boston|United States|America/New_York',
+    'Chicago|United States|America/Chicago', 'Dallas|United States|America/Chicago', 'Denver|United States|America/Denver',
+    'Detroit|United States|America/Detroit', 'Honolulu|United States|Pacific/Honolulu', 'Houston|United States|America/Chicago',
+    'Indianapolis|United States|America/Indiana/Indianapolis', 'Las Vegas|United States|America/Los_Angeles',
+    'Los Angeles|United States|America/Los_Angeles', 'Miami|United States|America/New_York',
+    'Minneapolis|United States|America/Chicago', 'Nashville|United States|America/Chicago',
+    'New Orleans|United States|America/Chicago', 'New York|United States|America/New_York',
+    'Philadelphia|United States|America/New_York', 'Phoenix|United States|America/Phoenix',
+    'Portland|United States|America/Los_Angeles', 'Salt Lake City|United States|America/Denver',
+    'San Diego|United States|America/Los_Angeles', 'San Francisco|United States|America/Los_Angeles',
+    'Seattle|United States|America/Los_Angeles', 'Washington, D.C.|United States|America/New_York',
+    'San Juan|Puerto Rico|America/Puerto_Rico', 'Pago Pago|American Samoa|Pacific/Pago_Pago',
+    'Hagåtña|Guam|Pacific/Guam', 'Calgary|Canada|America/Edmonton', 'Edmonton|Canada|America/Edmonton',
+    'Halifax|Canada|America/Halifax', 'Montreal|Canada|America/Toronto', 'Ottawa|Canada|America/Toronto',
+    'Québec City|Canada|America/Toronto', 'Regina|Canada|America/Regina', 'St. John’s|Canada|America/St_Johns',
+    'Toronto|Canada|America/Toronto', 'Vancouver|Canada|America/Vancouver', 'Whitehorse|Canada|America/Whitehorse',
+    'Winnipeg|Canada|America/Winnipeg', 'Nuuk|Greenland|America/Nuuk,America/Godthab',
+    'Hamilton|Bermuda|Atlantic/Bermuda', 'Cancún|Mexico|America/Cancun', 'Mexico City|Mexico|America/Mexico_City',
+    'Monterrey|Mexico|America/Monterrey', 'Tijuana|Mexico|America/Tijuana', 'Belize City|Belize|America/Belize',
+    'Guatemala City|Guatemala|America/Guatemala', 'San Salvador|El Salvador|America/El_Salvador',
+    'Tegucigalpa|Honduras|America/Tegucigalpa', 'Managua|Nicaragua|America/Managua',
+    'San José|Costa Rica|America/Costa_Rica', 'Panama City|Panama|America/Panama', 'Havana|Cuba|America/Havana',
+    'Kingston|Jamaica|America/Jamaica', 'Port-au-Prince|Haiti|America/Port-au-Prince',
+    'Santo Domingo|Dominican Republic|America/Santo_Domingo', 'Bridgetown|Barbados|America/Barbados',
+    'Port of Spain|Trinidad and Tobago|America/Port_of_Spain', 'Bogotá|Colombia|America/Bogota',
+    'Caracas|Venezuela|America/Caracas', 'Georgetown|Guyana|America/Guyana', 'Paramaribo|Suriname|America/Paramaribo',
+    'Quito|Ecuador|America/Guayaquil', 'Galápagos|Ecuador|Pacific/Galapagos', 'Lima|Peru|America/Lima',
+    'La Paz|Bolivia|America/La_Paz', 'Santiago|Chile|America/Santiago', 'Easter Island|Chile|Pacific/Easter',
+    'Buenos Aires|Argentina|America/Argentina/Buenos_Aires', 'Córdoba|Argentina|America/Argentina/Cordoba',
+    'Montevideo|Uruguay|America/Montevideo', 'Asunción|Paraguay|America/Asuncion',
+    'São Paulo|Brazil|America/Sao_Paulo', 'Rio de Janeiro|Brazil|America/Sao_Paulo', 'Brasília|Brazil|America/Sao_Paulo',
+    'Manaus|Brazil|America/Manaus', 'Recife|Brazil|America/Recife',
+    'Reykjavík|Iceland|Atlantic/Reykjavik', 'Azores|Portugal|Atlantic/Azores', 'Canary Islands|Spain|Atlantic/Canary',
+    'Praia|Cabo Verde|Atlantic/Cape_Verde', 'Amsterdam|Netherlands|Europe/Amsterdam', 'Athens|Greece|Europe/Athens',
+    'Barcelona|Spain|Europe/Madrid', 'Belgrade|Serbia|Europe/Belgrade', 'Berlin|Germany|Europe/Berlin',
+    'Bratislava|Slovakia|Europe/Bratislava', 'Brussels|Belgium|Europe/Brussels', 'Bucharest|Romania|Europe/Bucharest',
+    'Budapest|Hungary|Europe/Budapest', 'Chișinău|Moldova|Europe/Chisinau', 'Copenhagen|Denmark|Europe/Copenhagen',
+    'Dublin|Ireland|Europe/Dublin', 'Edinburgh|United Kingdom|Europe/London', 'Frankfurt|Germany|Europe/Berlin',
+    'Geneva|Switzerland|Europe/Zurich', 'Helsinki|Finland|Europe/Helsinki', 'Istanbul|Türkiye|Europe/Istanbul',
+    'Ankara|Türkiye|Europe/Istanbul', 'Kaliningrad|Russia|Europe/Kaliningrad', 'Kyiv|Ukraine|Europe/Kyiv,Europe/Kiev',
+    'Lisbon|Portugal|Europe/Lisbon', 'Ljubljana|Slovenia|Europe/Ljubljana', 'London|United Kingdom|Europe/London',
+    'Luxembourg|Luxembourg|Europe/Luxembourg', 'Madrid|Spain|Europe/Madrid', 'Manchester|United Kingdom|Europe/London',
+    'Milan|Italy|Europe/Rome', 'Minsk|Belarus|Europe/Minsk', 'Monaco|Monaco|Europe/Monaco', 'Moscow|Russia|Europe/Moscow',
+    'Munich|Germany|Europe/Berlin', 'Nicosia|Cyprus|Asia/Nicosia', 'Oslo|Norway|Europe/Oslo', 'Paris|France|Europe/Paris',
+    'Prague|Czechia|Europe/Prague', 'Riga|Latvia|Europe/Riga', 'Rome|Italy|Europe/Rome', 'Samara|Russia|Europe/Samara',
+    'Sarajevo|Bosnia and Herzegovina|Europe/Sarajevo', 'Skopje|North Macedonia|Europe/Skopje', 'Sofia|Bulgaria|Europe/Sofia',
+    'St Petersburg|Russia|Europe/Moscow', 'Stockholm|Sweden|Europe/Stockholm', 'Tallinn|Estonia|Europe/Tallinn',
+    'Tirana|Albania|Europe/Tirane', 'Valletta|Malta|Europe/Malta', 'Vienna|Austria|Europe/Vienna',
+    'Vilnius|Lithuania|Europe/Vilnius', 'Warsaw|Poland|Europe/Warsaw', 'Zagreb|Croatia|Europe/Zagreb',
+    'Zurich|Switzerland|Europe/Zurich',
+    'Abu Dhabi|United Arab Emirates|Asia/Dubai', 'Almaty|Kazakhstan|Asia/Almaty', 'Amman|Jordan|Asia/Amman',
+    'Ashgabat|Turkmenistan|Asia/Ashgabat', 'Baghdad|Iraq|Asia/Baghdad', 'Baku|Azerbaijan|Asia/Baku',
+    'Bangalore|India|Asia/Kolkata,Asia/Calcutta', 'Bangkok|Thailand|Asia/Bangkok', 'Beijing|China|Asia/Shanghai',
+    'Beirut|Lebanon|Asia/Beirut', 'Bishkek|Kyrgyzstan|Asia/Bishkek', 'Chennai|India|Asia/Kolkata,Asia/Calcutta',
+    'Colombo|Sri Lanka|Asia/Colombo', 'Damascus|Syria|Asia/Damascus', 'Denpasar|Indonesia|Asia/Makassar',
+    'Dhaka|Bangladesh|Asia/Dhaka', 'Dili|Timor-Leste|Asia/Dili', 'Doha|Qatar|Asia/Qatar', 'Dubai|United Arab Emirates|Asia/Dubai',
+    'Dushanbe|Tajikistan|Asia/Dushanbe', 'Hanoi|Vietnam|Asia/Ho_Chi_Minh,Asia/Saigon',
+    'Ho Chi Minh City|Vietnam|Asia/Ho_Chi_Minh,Asia/Saigon', 'Hong Kong|Hong Kong|Asia/Hong_Kong',
+    'Hyderabad|India|Asia/Kolkata,Asia/Calcutta', 'Irkutsk|Russia|Asia/Irkutsk', 'Islamabad|Pakistan|Asia/Karachi',
+    'Jakarta|Indonesia|Asia/Jakarta', 'Jayapura|Indonesia|Asia/Jayapura', 'Jeddah|Saudi Arabia|Asia/Riyadh',
+    'Kabul|Afghanistan|Asia/Kabul', 'Karachi|Pakistan|Asia/Karachi', 'Kathmandu|Nepal|Asia/Kathmandu,Asia/Katmandu',
+    'Kolkata|India|Asia/Kolkata,Asia/Calcutta', 'Kuala Lumpur|Malaysia|Asia/Kuala_Lumpur', 'Kuwait City|Kuwait|Asia/Kuwait',
+    'Lahore|Pakistan|Asia/Karachi', 'Macau|Macao|Asia/Macau', 'Makassar|Indonesia|Asia/Makassar',
+    'Manama|Bahrain|Asia/Bahrain', 'Manila|Philippines|Asia/Manila', 'Mumbai|India|Asia/Kolkata,Asia/Calcutta',
+    'Muscat|Oman|Asia/Muscat', 'New Delhi|India|Asia/Kolkata,Asia/Calcutta', 'Novosibirsk|Russia|Asia/Novosibirsk',
+    'Osaka|Japan|Asia/Tokyo', 'Petropavlovsk-Kamchatsky|Russia|Asia/Kamchatka', 'Phnom Penh|Cambodia|Asia/Phnom_Penh',
+    'Pyongyang|North Korea|Asia/Pyongyang', 'Ramallah|Palestine|Asia/Hebron', 'Riyadh|Saudi Arabia|Asia/Riyadh',
+    'Seoul|South Korea|Asia/Seoul', 'Shanghai|China|Asia/Shanghai', 'Shenzhen|China|Asia/Shanghai',
+    'Singapore|Singapore|Asia/Singapore', 'Taipei|Taiwan|Asia/Taipei', 'Tashkent|Uzbekistan|Asia/Tashkent',
+    'Tbilisi|Georgia|Asia/Tbilisi', 'Tehran|Iran|Asia/Tehran', 'Tel Aviv|Israel|Asia/Jerusalem',
+    'Thimphu|Bhutan|Asia/Thimphu', 'Tokyo|Japan|Asia/Tokyo', 'Ulaanbaatar|Mongolia|Asia/Ulaanbaatar,Asia/Ulan_Bator',
+    'Vladivostok|Russia|Asia/Vladivostok', 'Yangon|Myanmar|Asia/Yangon,Asia/Rangoon',
+    'Yekaterinburg|Russia|Asia/Yekaterinburg', 'Yerevan|Armenia|Asia/Yerevan',
+    'Bandar Seri Begawan|Brunei|Asia/Brunei',
+    'Adelaide|Australia|Australia/Adelaide', 'Alice Springs|Australia|Australia/Darwin',
+    'Brisbane|Australia|Australia/Brisbane', 'Canberra|Australia|Australia/Sydney', 'Darwin|Australia|Australia/Darwin',
+    'Gold Coast|Australia|Australia/Brisbane', 'Hobart|Australia|Australia/Hobart',
+    'Lord Howe Island|Australia|Australia/Lord_Howe', 'Melbourne|Australia|Australia/Melbourne',
+    'Perth|Australia|Australia/Perth', 'Sydney|Australia|Australia/Sydney',
+    'Auckland|New Zealand|Pacific/Auckland', 'Christchurch|New Zealand|Pacific/Auckland',
+    'Wellington|New Zealand|Pacific/Auckland', 'Chatham Islands|New Zealand|Pacific/Chatham',
+    'Apia|Samoa|Pacific/Apia', 'Honiara|Solomon Islands|Pacific/Guadalcanal', 'Kiritimati|Kiribati|Pacific/Kiritimati',
+    'Majuro|Marshall Islands|Pacific/Majuro', 'Nouméa|New Caledonia|Pacific/Noumea', 'Nukuʻalofa|Tonga|Pacific/Tongatapu',
+    'Papeete|French Polynesia|Pacific/Tahiti', 'Port Moresby|Papua New Guinea|Pacific/Port_Moresby',
+    'Port Vila|Vanuatu|Pacific/Efate', 'Suva|Fiji|Pacific/Fiji'
+  ];
+
+  // ---------------------------------------------------------------- time zone engine
+  // ENGINE START
+  var zoneSupport = new Map();
+  function supportsZone(z) {
+    if (typeof z !== 'string' || !z) return false;
+    if (zoneSupport.has(z)) return zoneSupport.get(z);
+    var ok = false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: z }); ok = true; } catch (e) { ok = false; }
+    zoneSupport.set(z, ok);
+    return ok;
+  }
+
+  var calcCache = new Map();
+  function calcFmt(zone) {
+    var f = calcCache.get(zone);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: 'numeric', minute: 'numeric', second: 'numeric'
+      });
+      calcCache.set(zone, f);
+    }
+    return f;
+  }
+
+  function wallToUTC(w) {
+    var d = new Date(0);
+    d.setUTCFullYear(w.y, w.mo - 1, w.d);
+    d.setUTCHours(w.h, w.mi, w.s || 0, 0);
+    return d.getTime();
+  }
+
+  // Wall-clock reading of instant t in zone, plus that zone's UTC offset (ms) at t.
+  function wallAt(zone, t) {
+    var tt = Math.floor(t / 1000) * 1000;
+    var parts = calcFmt(zone).formatToParts(new Date(tt));
+    var v = {};
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].type !== 'literal') v[parts[i].type] = parseInt(parts[i].value, 10);
+    }
+    var w = { y: v.year, mo: v.month, d: v.day, h: v.hour === 24 ? 0 : v.hour, mi: v.minute, s: v.second };
+    w.off = wallToUTC(w) - tt;
+    return w;
+  }
+
+  function offsetAt(zone, t) { return wallAt(zone, t).off; }
+
+  // Instant at which the clock in `zone` reads y-mo-d h:mi.
+  // kind: 'ok' | 'gap' (time skipped by a clock change; moved forward) | 'ambiguous' (happens twice; first used)
+  function resolveWall(zone, y, mo, d, h, mi) {
+    var target = wallToUTC({ y: y, mo: mo, d: d, h: h, mi: mi, s: 0 });
+    var before = offsetAt(zone, target - DAY);
+    var offs = [before, offsetAt(zone, target), offsetAt(zone, target + DAY)];
+    var tried = [], hits = [];
+    for (var i = 0; i < offs.length; i++) {
+      var o = offs[i];
+      if (tried.indexOf(o) >= 0) continue;
+      tried.push(o);
+      var t = target - o;
+      if (offsetAt(zone, t) === o) hits.push(t);
+    }
+    hits.sort(function (a, b) { return a - b; });
+    if (hits.length === 1) return { t: hits[0], kind: 'ok' };
+    if (hits.length > 1) return { t: hits[0], kind: 'ambiguous' };
+    return { t: target - before, kind: 'gap' };
+  }
+  // ENGINE END
+
+  function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function pad4(n) { var s = String(n); while (s.length < 4) s = '0' + s; return s; }
+
+  function fmtOffset(ms) {
+    var m = Math.round(ms / MINUTE);
+    if (m === 0) return 'UTC';
+    var a = Math.abs(m), h = Math.floor(a / 60), mm = a % 60;
+    return 'UTC' + (m < 0 ? '−' : '+') + h + (mm ? ':' + pad2(mm) : '');
+  }
+  function diffParts(ms) {
+    var m = Math.round(ms / MINUTE), a = Math.abs(m);
+    return { sign: m < 0 ? -1 : m > 0 ? 1 : 0, h: Math.floor(a / 60), m: a % 60 };
+  }
+  function fmtDiff(ms) {
+    var p = diffParts(ms);
+    if (!p.sign) return 'Same time';
+    return (p.sign < 0 ? '−' : '+') + (p.h ? p.h + ' h' : '') + (p.h && p.m ? ' ' : '') + (p.m ? p.m + ' min' : '');
+  }
+  function spokenDiff(ms, refName) {
+    var p = diffParts(ms);
+    if (!p.sign) return 'Same time as ' + refName;
+    var s = [];
+    if (p.h) s.push(p.h + (p.h === 1 ? ' hour' : ' hours'));
+    if (p.m) s.push(p.m + (p.m === 1 ? ' minute' : ' minutes'));
+    return s.join(' ') + (p.sign > 0 ? ' ahead of ' : ' behind ') + refName;
+  }
+
+  // ---------------------------------------------------------------- locale & formatting
+  function pickLocale() {
+    try {
+      var langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language];
+      langs = Array.prototype.filter.call(langs, function (l) { return typeof l === 'string' && l.length < 36; }).slice(0, 5);
+      var ok = Intl.DateTimeFormat.supportedLocalesOf(langs);
+      return ok.length ? ok[0] : 'en';
+    } catch (e) { return 'en'; }
+  }
+  var LOCALE = pickLocale();
+
+  function localePrefers12h() {
+    try {
+      var o = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric' }).resolvedOptions();
+      if (typeof o.hour12 === 'boolean') return o.hour12;
+      if (o.hourCycle) return o.hourCycle === 'h11' || o.hourCycle === 'h12';
+    } catch (e) { /* fall through */ }
+    return false;
+  }
+
+  function readDeviceZone() {
+    try {
+      var z = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (supportsZone(z)) return z;
+    } catch (e) { /* fall through */ }
+    return 'UTC';
+  }
+
+  var FMT = {
+    t12s: { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true },
+    t12: { hour: 'numeric', minute: '2-digit', hour12: true },
+    t24s: { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' },
+    t24: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+    date: { weekday: 'short', day: 'numeric', month: 'short' },
+    dateY: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
+    dateLong: { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' },
+    abbr: { timeZoneName: 'short' }
+  };
+  var fmtCache = new Map();
+  function fmt(kind, zone) {
+    var key = kind + ' ' + zone;
+    var f = fmtCache.get(key);
+    if (!f) {
+      var opts = { timeZone: zone }, spec = FMT[kind];
+      for (var k in spec) if (Object.prototype.hasOwnProperty.call(spec, k)) opts[k] = spec[k];
+      f = new Intl.DateTimeFormat(LOCALE, opts);
+      if (fmtCache.size > 800) fmtCache.clear();
+      fmtCache.set(key, f);
+    }
+    return f;
+  }
+
+  function abbrOf(zone, t) {
+    try {
+      var parts = fmt('abbr', zone).formatToParts(new Date(t));
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'timeZoneName') {
+          var v = parts[i].value;
+          return (/^[A-Z]{2,5}$/.test(v) && v !== 'UTC' && v !== 'GMT') ? v : '';
+        }
+      }
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+
+  // Split a formatted time into the big part, small seconds and the AM/PM marker.
+  function timeSegments(parts) {
+    var cls = parts.map(function (p) { return p.type === 'dayPeriod' ? 'ap' : p.type === 'second' ? 'sec' : 'main'; });
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].type !== 'literal') continue;
+      var prev = cls[i - 1], next = cls[i + 1];
+      if (next === 'sec') cls[i] = 'sec';
+      else if (/^\s*$/.test(parts[i].value) && (prev === 'ap' || next === 'ap')) cls[i] = 'skip';
+    }
+    var segs = [];
+    for (var j = 0; j < parts.length; j++) {
+      if (cls[j] === 'skip') continue;
+      var last = segs[segs.length - 1];
+      if (last && last.cls === cls[j]) last.text += parts[j].value;
+      else segs.push({ cls: cls[j], text: parts[j].value });
+    }
+    segs.forEach(function (s, idx) {
+      if (s.cls !== 'ap') return;
+      // Keep a no-break space so copied or spoken text reads "9:05 PM", not "9:05PM".
+      if (idx === 0) { s.text = s.text.trim() + ' '; s.cls = 'ap pre'; }
+      else s.text = ' ' + s.text.trim();
+    });
+    return segs;
+  }
+
+  function norm(s) {
+    return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’ʻ']/g, '').toLowerCase();
+  }
+  function cleanText(s) {
+    if (typeof s !== 'string') return '';
+    return s.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 80);
+  }
+  function cleanZone(z) {
+    if (typeof z !== 'string' || z.length > 64) return '';
+    if (!/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(z)) return '';
+    return supportsZone(z) ? z : '';
+  }
+  function prettyZone(z) { return z.split('/').pop().replace(/_/g, ' '); }
+
+  // ---------------------------------------------------------------- city search index
+  function makeEntry(name, country, zones) {
+    var nName = norm(name);
+    return {
+      name: name, country: country, zones: zones, zone: undefined, iana: false, local: false,
+      nName: nName, nCountry: norm(country),
+      nWords: nName.split(/[\s\-.,()]+/).filter(Boolean),
+      key: nName + ' ' + norm(country) + ' ' + norm(zones.join(' ').replace(/[_\/]/g, ' '))
+    };
+  }
+  function entryZone(e) {
+    if (e.zone === undefined) {
+      e.zone = null;
+      for (var i = 0; i < e.zones.length; i++) if (supportsZone(e.zones[i])) { e.zone = e.zones[i]; break; }
+    }
+    return e.zone;
+  }
+
+  var CITIES = CITY_DATA.map(function (line) {
+    var p = line.split('|');
+    return makeEntry(p[0], p[1], p[2].split(','));
+  });
+  var LOCAL_ENTRY = makeEntry(LOCAL_NAME, 'This device', ['local']);
+  LOCAL_ENTRY.local = true;
+  LOCAL_ENTRY.key += ' here device my own';
+  var INDEX = [LOCAL_ENTRY].concat(CITIES);
+
+  function findCurated(name) {
+    for (var i = 0; i < CITIES.length; i++) if (CITIES[i].name === name) return CITIES[i];
+    return null;
+  }
+
+  var indexExtended = false;
+  function extendIndex() {
+    if (indexExtended) return;
+    indexExtended = true;
+    var all = [];
+    try { if (typeof Intl.supportedValuesOf === 'function') all = Intl.supportedValuesOf('timeZone'); } catch (e) { all = []; }
+    var known = new Set();
+    CITIES.forEach(function (e) { e.zones.forEach(function (z) { known.add(z); }); });
+    all.forEach(function (z) {
+      if (known.has(z) || z.indexOf('/') < 0 || z.indexOf('Etc/') === 0) return;
+      var e = makeEntry(prettyZone(z), z.replace(/_/g, ' '), [z]);
+      e.zone = z; e.iana = true;
+      INDEX.push(e);
+    });
+  }
+
+  function search(query) {
+    var q = norm(query).replace(/\s+/g, ' ').trim();
+    var out = [];
+    if (!q) {
+      if (!hasLocal()) out.push(LOCAL_ENTRY);
+      POPULAR.forEach(function (n) { var e = findCurated(n); if (e && entryZone(e)) out.push(e); });
+      return out;
+    }
+    var scored = [];
+    for (var i = 0; i < INDEX.length; i++) {
+      var e = INDEX[i], score = -1;
+      if (e.nName === q) score = 0;
+      else if (e.nName.indexOf(q) === 0) score = 1;
+      else if (e.nWords.some(function (w) { return w.indexOf(q) === 0; })) score = 2;
+      else if (e.nCountry.indexOf(q) === 0) score = 3;
+      else if (e.key.indexOf(q) >= 0) score = 4;
+      if (score >= 0) scored.push([score + (e.iana ? 0.5 : 0), e]);
+    }
+    scored.sort(function (a, b) { return a[0] - b[0] || a[1].name.localeCompare(b[1].name); });
+    for (var j = 0; j < scored.length && out.length < 30; j++) {
+      var en = scored[j][1];
+      if (en.local || entryZone(en)) out.push(en);
+    }
+    // An exact IANA ID typed by the user, e.g. "America/Kentucky/Louisville".
+    var raw = String(query).trim();
+    if (!out.length && cleanZone(raw)) {
+      var canon = raw;
+      try { canon = new Intl.DateTimeFormat('en-US', { timeZone: raw }).resolvedOptions().timeZone || raw; } catch (e2) { /* keep raw */ }
+      var ez = makeEntry(prettyZone(canon), canon.replace(/_/g, ' '), [canon]);
+      ez.zone = canon; ez.iana = true;
+      out.push(ez);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- state
+  var state = {
+    cities: [],          // { id, local, name, country, zone }
+    h12: false,
+    mode: 'live',        // 'live' follows the real clock; 'custom' shows state.t
+    t: 0,
+    ref: null,           // custom mode: { id, local, zone, name }
+    editingId: null,
+    editList: false
+  };
+  var devZone = 'UTC';
+  var nextId = 1;
+  var storageOK = true;
+
+  function newCity(e) {
+    if (e.local) return { id: 'c' + (nextId++), local: true };
+    return { id: 'c' + (nextId++), local: false, name: e.name, country: e.country, zone: entryZone(e) };
+  }
+  function zoneOf(c) { return c.local ? devZone : c.zone; }
+  function nameOf(c) { return c.local ? LOCAL_NAME : c.name; }
+  function subOf(c) { return c.local ? prettyZone(devZone) : c.country; }
+  function hasLocal() { return state.cities.some(function (c) { return c.local; }); }
+  function inList(e) {
+    if (e.local) return hasLocal();
+    var z = entryZone(e);
+    return state.cities.some(function (c) { return !c.local && c.name === e.name && c.zone === z; });
+  }
+  function findCity(id) {
+    for (var i = 0; i < state.cities.length; i++) if (state.cities[i].id === id) return state.cities[i];
+    return null;
+  }
+  function defaults() {
+    var list = [newCity(LOCAL_ENTRY)];
+    DEFAULTS.forEach(function (n) { var e = findCurated(n); if (e && entryZone(e)) list.push(newCity(e)); });
+    return list;
+  }
+
+  // ---------------------------------------------------------------- storage
+  function save() {
+    var data = {
+      v: 1,
+      h12: state.h12,
+      cities: state.cities.map(function (c) { return c.local ? { l: 1 } : { n: c.name, c: c.country, z: c.zone }; })
+    };
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); storageOK = true; }
+    catch (e) { storageOK = false; }
+    renderStorageState();
+  }
+
+  function load() {
+    var raw = null;
+    try { raw = localStorage.getItem(STORE_KEY); } catch (e) { storageOK = false; return null; }
+    if (typeof raw !== 'string' || !raw || raw.length > 20000) return null;
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || data.v !== 1 || !Array.isArray(data.cities)) return null;
+    var out = [], seen = new Set();
+    data.cities.slice(0, MAX_CITIES).forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      if (it.l === 1) {
+        if (!seen.has('\u0000local')) { seen.add('\u0000local'); out.push(newCity(LOCAL_ENTRY)); }
+        return;
+      }
+      var n = cleanText(it.n), c = cleanText(it.c), z = cleanZone(it.z);
+      if (!n || !z || seen.has(n + '|' + z)) return;
+      seen.add(n + '|' + z);
+      out.push({ id: 'c' + (nextId++), local: false, name: n, country: c, zone: z });
+    });
+    return { cities: out, h12: typeof data.h12 === 'boolean' ? data.h12 : null };
+  }
+
+  // ---------------------------------------------------------------- DOM
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function setText(e, s) { if (e.textContent !== s) e.textContent = s; }
+
+  var ui = {};
+  var rows = new Map();
+
+  function buildRow(c, index, count) {
+    var r = { id: c.id };
+    var li = el('li', 'row');
+    li.setAttribute('data-id', c.id);
+
+    var place = el('div', 'place');
+    place.appendChild(el('h2', 'name', nameOf(c)));
+    var sub = el('p', 'sub');
+    sub.appendChild(el('span', 'country', subOf(c)));
+    r.off = el('span', 'off');
+    sub.appendChild(r.off);
+    place.appendChild(sub);
+
+    r.timeBtn = el('button', 'time');
+    r.timeBtn.type = 'button';
+    r.timeBtn.setAttribute('data-act', 'time');
+    r.timeBtn.appendChild(el('span', 'sr-only', 'Set time in ' + nameOf(c) + ', '));
+    r.tVis = el('span', 'tvis');
+    r.timeBtn.appendChild(r.tVis);
+
+    var when = el('p', 'when');
+    r.date = el('span', 'date');
+    r.badge = el('span', 'badge');
+    r.badge.hidden = true;
+    when.appendChild(r.date);
+    when.appendChild(r.badge);
+
+    var meta = el('p', 'meta');
+    r.diff = el('span', 'diff');
+    r.diff.setAttribute('aria-hidden', 'true');
+    r.diffSr = el('span', 'sr-only');
+    meta.appendChild(r.diff);
+    meta.appendChild(r.diffSr);
+
+    var strip = el('div', 'strip');
+    strip.setAttribute('aria-hidden', 'true');
+    r.mark = el('span', 'mark');
+    strip.appendChild(r.mark);
+
+    var tools = el('div', 'tools');
+    r.up = toolButton('Move up', ' ' + nameOf(c), 'up');
+    r.down = toolButton('Move down', ' ' + nameOf(c), 'down');
+    r.remove = toolButton('Remove', ' ' + nameOf(c), 'remove');
+    r.remove.className += ' danger';
+    r.up.disabled = index === 0;
+    r.down.disabled = index === count - 1;
+    tools.appendChild(r.up);
+    tools.appendChild(r.down);
+    tools.appendChild(r.remove);
+
+    li.appendChild(place);
+    li.appendChild(r.timeBtn);
+    li.appendChild(when);
+    li.appendChild(meta);
+    li.appendChild(strip);
+    li.appendChild(tools);
+    r.li = li;
+    return r;
+  }
+  function toolButton(label, srExtra, act) {
+    var b = el('button', 'btn small', label);
+    b.type = 'button';
+    b.setAttribute('data-act', act);
+    b.appendChild(el('span', 'sr-only', srExtra));
+    return b;
+  }
+
+  function renderList() {
+    ui.editorHome.appendChild(ui.editor);
+    ui.clocks.textContent = '';
+    rows = new Map();
+    var n = state.cities.length;
+    state.cities.forEach(function (c, i) {
+      var r = buildRow(c, i, n);
+      rows.set(c.id, r);
+      ui.clocks.appendChild(r.li);
+    });
+    ui.clocks.hidden = n === 0;
+    ui.empty.hidden = n !== 0;
+    if (state.editingId && !rows.has(state.editingId)) state.editingId = null;
+    placeEditor();
+    updateTimes();
+  }
+
+  function setSegments(box, segs) {
+    var kids = box.children;
+    if (kids.length !== segs.length) {
+      box.textContent = '';
+      segs.forEach(function (s) { box.appendChild(el('span', s.cls, s.text)); });
+      return;
+    }
+    for (var i = 0; i < segs.length; i++) {
+      if (kids[i].className !== segs[i].cls) kids[i].className = segs[i].cls;
+      setText(kids[i], segs[i].text);
+    }
+  }
+
+  function currentInstant() { return state.mode === 'live' ? Date.now() : state.t; }
+
+  function updateTimes() {
+    var t = currentInstant();
+    var custom = state.mode === 'custom' && state.ref;
+    var refZone = custom ? state.ref.zone : devZone;
+    var refName = custom ? state.ref.name : 'your local time';
+    var refW;
+    try { refW = wallAt(refZone, t); } catch (e) { refW = wallAt('UTC', t); }
+    var kind = (state.h12 ? 't12' : 't24') + (state.mode === 'live' ? 's' : '');
+    var date = new Date(t);
+    var thisYear = wallAt(devZone, Date.now()).y;
+
+    state.cities.forEach(function (c) {
+      var r = rows.get(c.id);
+      if (!r) return;
+      var zone = zoneOf(c), w;
+      try { w = wallAt(zone, t); } catch (e) {
+        setText(r.date, 'This browser doesn’t know this time zone.');
+        return;
+      }
+      setSegments(r.tVis, timeSegments(fmt(kind, zone).formatToParts(date)));
+
+      // The year is shown only when it differs from this year, which keeps rows short.
+      var dateKind = w.y === thisYear ? 'date' : 'dateY';
+      var dk = w.y + '-' + w.mo + '-' + w.d + ' ' + zone + ' ' + dateKind;
+      if (r.dk !== dk) { r.dk = dk; setText(r.date, fmt(dateKind, zone).format(date)); }
+
+      var ok = w.off + ' ' + zone;
+      if (r.ok !== ok) {
+        r.ok = ok;
+        var ab = abbrOf(zone, t);
+        setText(r.off, fmtOffset(w.off) + (ab ? ' ' + ab : ''));
+      }
+
+      var dd = Math.round((Date.UTC(w.y, w.mo - 1, w.d) - Date.UTC(refW.y, refW.mo - 1, refW.d)) / DAY);
+      var bt = dd === 1 ? 'Next day' : dd === -1 ? 'Previous day' : dd > 1 ? '+' + dd + ' days' : dd < -1 ? '−' + (-dd) + ' days' : '';
+      setText(r.badge, bt);
+      r.badge.hidden = !bt;
+
+      var isRef = !!(custom && state.ref.id === c.id);
+      r.li.classList.toggle('is-ref', isRef);
+      if (isRef) {
+        setText(r.diff, 'Reference');
+        setText(r.diffSr, 'Reference city');
+      } else if (!custom && c.local) {
+        setText(r.diff, '');
+        setText(r.diffSr, '');
+      } else {
+        setText(r.diff, fmtDiff(w.off - refW.off));
+        setText(r.diffSr, spokenDiff(w.off - refW.off, refName));
+      }
+
+      var mins = w.h * 60 + w.mi + (state.mode === 'live' ? w.s / 60 : 0);
+      var left = (mins / 1440 * 100).toFixed(2) + '%';
+      if (r.mark.style.left !== left) r.mark.style.left = left;
+    });
+
+    if (custom) {
+      var tk = state.h12 ? 't12' : 't24';
+      setText(ui.customText, 'Showing ' + fmt('dateLong', refZone).format(date) + ', ' +
+        fmt(tk, refZone).format(date) + ' in ' + state.ref.name + '.');
+      setText(ui.customCaption, 'Differences are from ' + state.ref.name + '.');
+    }
+  }
+
+  // ---------------------------------------------------------------- ticking
+  var timer = 0, tickCount = 0;
+  function schedule() {
+    clearTimeout(timer);
+    if (state.mode !== 'live' || document.hidden) return;
+    timer = setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
+  }
+  function tick() {
+    if (++tickCount % 30 === 0) checkDeviceZone();
+    updateTimes();
+    schedule();
+  }
+  function checkDeviceZone() {
+    var z = readDeviceZone();
+    if (z === devZone) return;
+    devZone = z;
+    if (state.ref && state.ref.local) state.ref.zone = z;
+    renderList();
+  }
+  function wake() {
+    if (document.hidden) return;
+    checkDeviceZone();
+    updateTimes();
+    schedule();
+  }
+
+  // ---------------------------------------------------------------- mode & editor
+  function applyMode() {
+    var custom = state.mode === 'custom';
+    ui.liveBar.hidden = custom;
+    ui.customBar.hidden = !custom;
+    schedule();
+  }
+
+  function openEditor(id) {
+    var c = findCity(id);
+    if (!c) return;
+    if (state.mode === 'live') {
+      state.mode = 'custom';
+      state.t = Math.floor(Date.now() / MINUTE) * MINUTE;
+    }
+    state.ref = { id: c.id, local: c.local, zone: zoneOf(c), name: nameOf(c) };
+    state.editingId = c.id;
+    setText(ui.edNote, '');
+    gapShownAt = '';
+    applyMode();
+    placeEditor();
+    fillEditor();
+    updateTimes();
+    ui.edTitle.focus();
+    announce('Set the date and time in ' + nameOf(c) + '. All other cities follow.');
+  }
+
+  function placeEditor() {
+    var r = state.editingId ? rows.get(state.editingId) : null;
+    if (!r || !state.ref) {
+      ui.editor.hidden = true;
+      if (ui.editor.parentNode !== ui.editorHome) ui.editorHome.appendChild(ui.editor);
+      return;
+    }
+    setText(ui.edTitle, 'Set the date and time in ' + state.ref.name);
+    if (ui.editor.parentNode !== r.li) r.li.appendChild(ui.editor);
+    ui.editor.hidden = false;
+  }
+
+  function fillEditor() {
+    if (!state.ref) return;
+    var w = wallAt(state.ref.zone, state.t);
+    ui.edDate.value = pad4(w.y) + '-' + pad2(w.mo) + '-' + pad2(w.d);
+    ui.edTime.value = pad2(w.h) + ':' + pad2(w.mi);
+  }
+
+  function closeEditor() {
+    var id = state.editingId;
+    state.editingId = null;
+    placeEditor();
+    var r = id ? rows.get(id) : null;
+    if (r) r.timeBtn.focus();
+  }
+
+  function backToNow() {
+    state.mode = 'live';
+    state.ref = null;
+    state.editingId = null;
+    setText(ui.edNote, '');
+    gapShownAt = '';
+    placeEditor();
+    applyMode();
+    updateTimes();
+    ui.liveBar.focus();
+    announce('Showing the current time.');
+  }
+
+  function plainTime(y, mo, d, h, mi) {
+    return fmt(state.h12 ? 't12' : 't24', 'UTC').format(new Date(Date.UTC(y, mo - 1, d, h, mi)));
+  }
+
+  var gapShownAt = '';
+  function onEditorChange(commit) {
+    if (!state.ref) return;
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ui.edDate.value);
+    var tm = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d{1,3})?)?$/.exec(ui.edTime.value);
+    if (!dm) { setText(ui.edNote, 'Enter a full date.'); return; }
+    if (!tm) { setText(ui.edNote, 'Enter a full time.'); return; }
+    var y = +dm[1], mo = +dm[2], d = +dm[3], h = +tm[1], mi = +tm[2];
+    if (y < MIN_YEAR || y > MAX_YEAR) { setText(ui.edNote, 'Choose a year from ' + MIN_YEAR + ' to ' + MAX_YEAR + '.'); return; }
+    if (mo < 1 || mo > 12 || d < 1 || d > monthLength(y, mo) || h > 23 || mi > 59) {
+      setText(ui.edNote, 'That date doesn’t exist.'); return;
+    }
+    var res = resolveWall(state.ref.zone, y, mo, d, h, mi);
+    state.t = res.t;
+    var asked = plainTime(y, mo, d, h, mi);
+    var current = ui.edDate.value + 'T' + ui.edTime.value;
+    if (res.kind === 'gap') {
+      var shown = fmt(state.h12 ? 't12' : 't24', state.ref.zone).format(new Date(res.t));
+      setText(ui.edNote, asked + ' doesn’t happen in ' + state.ref.name + ' that day, because the clocks go forward. Showing ' + shown + ' instead.');
+      if (commit) { fillEditor(); gapShownAt = ui.edDate.value + 'T' + ui.edTime.value; }
+    } else if (res.kind === 'ambiguous') {
+      setText(ui.edNote, asked + ' happens twice in ' + state.ref.name + ' that day, because the clocks go back. Showing the first one. Use +1 hour for the second.');
+    } else if (current !== gapShownAt) {
+      // Keep the clock-change note while the fields still show the corrected time.
+      setText(ui.edNote, '');
+    }
+    if (current !== gapShownAt && res.kind !== 'gap') gapShownAt = '';
+    updateTimes();
+  }
+
+  function monthLength(y, mo) { return [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]; }
+
+  function step(kind) {
+    if (!state.ref) return;
+    var zone = state.ref.zone, t2;
+    if (kind === '-h' || kind === '+h') {
+      t2 = state.t + (kind === '+h' ? HOUR : -HOUR);
+    } else {
+      var w = wallAt(zone, state.t);
+      var base = new Date(Date.UTC(2000, 0, 1));
+      base.setUTCFullYear(w.y, w.mo - 1, w.d + (kind === '+d' ? 1 : -1));
+      t2 = resolveWall(zone, base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), w.h, w.mi).t;
+    }
+    var y = wallAt(zone, t2).y;
+    if (y < MIN_YEAR || y > MAX_YEAR) { setText(ui.edNote, 'Choose a year from ' + MIN_YEAR + ' to ' + MAX_YEAR + '.'); return; }
+    state.t = t2;
+    setText(ui.edNote, '');
+    gapShownAt = '';
+    fillEditor();
+    updateTimes();
+  }
+
+  // ---------------------------------------------------------------- add, move, remove
+  function toggleAdd(force) {
+    var open = typeof force === 'boolean' ? force : ui.addPanel.hidden;
+    ui.addPanel.hidden = !open;
+    ui.addBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      extendIndex();
+      ui.q.value = '';
+      renderResults();
+      ui.q.focus();
+    } else {
+      ui.addBtn.focus();
+    }
+  }
+
+  var resultEntries = [];
+  function renderResults() {
+    var query = ui.q.value.slice(0, 64);
+    resultEntries = search(query);
+    ui.results.textContent = '';
+    var now = Date.now();
+    resultEntries.forEach(function (e, i) {
+      var li = el('li');
+      var b = el('button', 'result');
+      b.type = 'button';
+      b.setAttribute('data-i', String(i));
+      b.appendChild(el('span', 'rn', e.name));
+      b.appendChild(el('span', 'rc', e.local ? prettyZone(devZone) + ', this device' : e.country));
+      var added = inList(e);
+      var zone = e.local ? devZone : e.zone;
+      b.appendChild(el('span', 'ro', added ? 'In your list' : fmtOffset(offsetAt(zone, now))));
+      b.disabled = added;
+      li.appendChild(b);
+      ui.results.appendChild(li);
+    });
+    if (!query.trim()) {
+      setText(ui.addHint, 'Type to search. Some suggestions:');
+    } else if (!resultEntries.length) {
+      setText(ui.addHint, 'No matches for “' + query.trim() + '”. Try the country, a larger city nearby, or a time zone ID such as Europe/Paris.');
+    } else {
+      setText(ui.addHint, resultEntries.length === 1 ? '1 match' : resultEntries.length + ' matches' + (resultEntries.length === 30 ? ' shown. Keep typing to narrow it down.' : ''));
+    }
+  }
+
+  function addEntry(e) {
+    if (!e) return;
+    if (state.cities.length >= MAX_CITIES) {
+      announce('Your list holds up to ' + MAX_CITIES + ' cities. Remove one to add another.', true);
+      return;
+    }
+    if (inList(e)) { announce(e.name + ' is already in your list.', true); return; }
+    state.cities.push(newCity(e));
+    save();
+    renderList();
+    renderResults();
+    announce('Added ' + e.name + '.');
+  }
+
+  function move(id, dir) {
+    var i = state.cities.findIndex(function (c) { return c.id === id; });
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= state.cities.length) return;
+    var c = state.cities[i];
+    state.cities[i] = state.cities[j];
+    state.cities[j] = c;
+    save();
+    renderList();
+    var r = rows.get(id);
+    if (r) {
+      var target = dir < 0 ? r.up : r.down;
+      (target.disabled ? (dir < 0 ? r.down : r.up) : target).focus();
+    }
+    announce('Moved ' + nameOf(c) + (dir < 0 ? ' up.' : ' down.'));
+  }
+
+  var undoTimer = 0, undoFn = null;
+  function removeCity(id) {
+    var i = state.cities.findIndex(function (c) { return c.id === id; });
+    if (i < 0) return;
+    var c = state.cities.splice(i, 1)[0];
+    if (state.editingId === id) state.editingId = null;
+    if (state.ref && state.ref.id === id) state.ref.id = null;
+    save();
+    renderList();
+    var next = state.cities[Math.min(i, state.cities.length - 1)];
+    var nr = next ? rows.get(next.id) : null;
+    (nr ? nr.remove : ui.addBtn).focus();
+    showUndo('Removed ' + nameOf(c) + '.', function () {
+      if (state.cities.length >= MAX_CITIES) return;
+      if (c.local && hasLocal()) return;
+      state.cities.splice(Math.min(i, state.cities.length), 0, c);
+      save();
+      renderList();
+      announce('Restored ' + nameOf(c) + '.');
+    });
+  }
+
+  function showUndo(msg, fn) {
+    clearTimeout(undoTimer);
+    undoFn = fn;
+    setText(ui.toastText, msg);
+    ui.toast.hidden = false;
+    announce(msg + ' Undo is available for a few seconds.');
+    undoTimer = setTimeout(hideUndo, 8000);
+  }
+  function hideUndo() { clearTimeout(undoTimer); ui.toast.hidden = true; undoFn = null; }
+
+  var resetArmed = 0;
+  function onReset() {
+    if (!resetArmed) {
+      setText(ui.resetBtn, 'Tap again to reset the list');
+      resetArmed = setTimeout(function () { resetArmed = 0; setText(ui.resetBtn, 'Reset list'); }, 4000);
+      return;
+    }
+    clearTimeout(resetArmed);
+    resetArmed = 0;
+    setText(ui.resetBtn, 'Reset list');
+    state.cities = defaults();
+    state.editingId = null;
+    if (state.ref) state.ref.id = null;
+    save();
+    renderList();
+    announce('List reset.');
+  }
+
+  function setH12(v) {
+    state.h12 = v;
+    ui.fmt12.setAttribute('aria-pressed', String(v));
+    ui.fmt24.setAttribute('aria-pressed', String(!v));
+    save();
+    updateTimes();
+  }
+
+  function toggleEditList() {
+    state.editList = !state.editList;
+    ui.editBtn.setAttribute('aria-pressed', String(state.editList));
+    setText(ui.editBtn, state.editList ? 'Done editing' : 'Edit list');
+    ui.app.classList.toggle('is-editing', state.editList);
+  }
+
+  var announceTimer = 0;
+  function announce(msg) {
+    clearTimeout(announceTimer);
+    ui.announcer.textContent = '';
+    announceTimer = setTimeout(function () { ui.announcer.textContent = msg; }, 60);
+  }
+
+  function renderStorageState() {
+    setText(ui.storageState, storageOK
+      ? 'Your list is saved on this device only. The app sends nothing anywhere.'
+      : 'This browser isn’t letting the page save, so changes last until you close it. The app sends nothing anywhere.');
+  }
+
+  // ---------------------------------------------------------------- offline
+  function registerOffline() {
+    if (location.protocol === 'file:') {
+      setText(ui.offlineState, 'Running from a saved file, so it works without internet.');
+      return;
+    }
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+      setText(ui.offlineState, 'This browser can’t keep a copy for offline use. The clock still works while this page is open.');
+      return;
+    }
+    setText(ui.offlineState, 'Saving a copy for offline use…');
+    var url = './sw.js';
+    try {
+      if (window.trustedTypes && window.trustedTypes.createPolicy) {
+        url = window.trustedTypes.createPolicy('worldclock', {
+          createScriptURL: function (s) { if (s === './sw.js') return s; throw new TypeError('Blocked script URL'); }
+        }).createScriptURL('./sw.js');
+      }
+    } catch (e) { /* policy already exists or unsupported */ }
+    navigator.serviceWorker.register(url, { scope: './' })
+      .then(function () { return navigator.serviceWorker.ready; })
+      .then(function () { setText(ui.offlineState, 'Ready to use offline. To open it like an app, add it to your home screen.'); })
+      .catch(function () { setText(ui.offlineState, 'Couldn’t save a copy for offline use. The clock still works while this page is open.'); });
+  }
+
+  // ---------------------------------------------------------------- wiring
+  function wire() {
+    ui.fmt12.addEventListener('click', function () { setH12(true); });
+    ui.fmt24.addEventListener('click', function () { setH12(false); });
+    ui.addBtn.addEventListener('click', function () { toggleAdd(); });
+    ui.emptyAdd.addEventListener('click', function () { toggleAdd(true); });
+    ui.addDone.addEventListener('click', function () { toggleAdd(false); });
+    ui.editBtn.addEventListener('click', toggleEditList);
+    ui.nowBtn.addEventListener('click', backToNow);
+    ui.resetBtn.addEventListener('click', onReset);
+    ui.edDone.addEventListener('click', closeEditor);
+    ui.toastUndo.addEventListener('click', function () { var f = undoFn; hideUndo(); if (f) f(); });
+
+    ui.q.addEventListener('input', renderResults);
+    ui.q.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        for (var i = 0; i < resultEntries.length; i++) if (!inList(resultEntries[i])) { addEntry(resultEntries[i]); break; }
+      }
+    });
+    ui.results.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-i]');
+      if (!b || b.disabled) return;
+      addEntry(resultEntries[parseInt(b.getAttribute('data-i'), 10)]);
+    });
+
+    ui.clocks.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-act]');
+      if (!b || b.disabled) return;
+      var li = b.closest('li[data-id]');
+      if (!li) return;
+      var id = li.getAttribute('data-id'), act = b.getAttribute('data-act');
+      if (act === 'time') openEditor(id);
+      else if (act === 'up') move(id, -1);
+      else if (act === 'down') move(id, 1);
+      else if (act === 'remove') removeCity(id);
+    });
+
+    ui.edDate.addEventListener('input', function () { onEditorChange(false); });
+    ui.edTime.addEventListener('input', function () { onEditorChange(false); });
+    ui.edDate.addEventListener('change', function () { onEditorChange(true); });
+    ui.edTime.addEventListener('change', function () { onEditorChange(true); });
+    ui.edDate.addEventListener('blur', function () { if (!ui.edDate.value) fillEditor(); });
+    ui.edTime.addEventListener('blur', function () { if (!ui.edTime.value) fillEditor(); });
+    ui.steps.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-step]');
+      if (b) step(b.getAttribute('data-step'));
+    });
+    ui.editor.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); onEditorChange(true); closeEditor(); }
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      if (state.editingId) closeEditor();
+      else if (!ui.addPanel.hidden) toggleAdd(false);
+    });
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('storage', function (ev) {
+      if (ev.key !== STORE_KEY) return;
+      var s = load();
+      if (!s) return;
+      state.cities = s.cities;
+      if (s.h12 !== null) {
+        state.h12 = s.h12;
+        ui.fmt12.setAttribute('aria-pressed', String(s.h12));
+        ui.fmt24.setAttribute('aria-pressed', String(!s.h12));
+      }
+      state.editingId = null;
+      if (state.ref) state.ref.id = null;
+      renderList();
+    });
+  }
+
+  function init() {
+    ['app', 'fmt12', 'fmt24', 'addBtn', 'editBtn', 'addPanel', 'q', 'addDone', 'addHint', 'results', 'liveBar',
+      'customBar', 'customText', 'customCaption', 'nowBtn', 'boot', 'clocks', 'empty', 'emptyAdd', 'editorHome',
+      'editor', 'edTitle', 'edDate', 'edTime', 'steps', 'edNote', 'edDone', 'offlineState', 'storageState',
+      'resetBtn', 'toast', 'toastText', 'toastUndo', 'announcer'].forEach(function (id) { ui[id] = $(id); });
+
+    if (typeof Intl !== 'object' || !Intl.DateTimeFormat || !Intl.DateTimeFormat.prototype.formatToParts ||
+        !supportsZone('Asia/Tokyo') || !String.prototype.normalize) {
+      ui.boot.textContent = 'This browser can’t show other time zones. Please update it or try a different browser.';
+      return;
+    }
+
+    devZone = readDeviceZone();
+    var saved = load();
+    state.h12 = saved && saved.h12 !== null ? saved.h12 : localePrefers12h();
+    state.cities = saved ? saved.cities : defaults();
+    ui.fmt12.setAttribute('aria-pressed', String(state.h12));
+    ui.fmt24.setAttribute('aria-pressed', String(!state.h12));
+
+    wire();
+    renderList();
+    applyMode();
+    renderStorageState();
+    ui.boot.hidden = true;
+    registerOffline();
+  }
+
+  try {
+    init();
+  } catch (err) {
+    var b = document.getElementById('boot');
+    if (b) { b.hidden = false; b.textContent = 'The clock couldn’t start: ' + String(err && err.message || err).slice(0, 200); }
+  }
+})();
+</script>
+</body>
+</html>

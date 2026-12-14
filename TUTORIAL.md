@@ -8,7 +8,7 @@ The World Clock is one HTML file with seven lines of styling, no pictures and no
 
 Each row shows the city, then its time and zone above its date, then a × to remove it. For example, Tokyo reads `6:22 PM GMT+9` over `Sun, Dec 13`. The dates show when a city is already on the next day, and the zone abbreviation or GMT offset shows how far it is from UTC.
 
-The table compares it with the first design, a 10-file app that also worked offline, which this version replaced.
+The table compares it with the first design, a 10-file app that also worked offline, which this version replaced. That version is kept in [`first-version/`](first-version/README.md) and still runs at https://wzhang40.github.io/world-clock/first-version/.
 
 | Part | First version | Minimal version |
 | --- | --- | --- |

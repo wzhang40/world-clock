@@ -21,6 +21,7 @@ Live: https://wzhang40.github.io/world-clock/
 | `tests/` | Checks for the time conversion, the safety rules and city list, and the tutorial's code excerpts |
 | `tools/` | Scripts that build and check the city list ([how to use them](tools/README.md)) |
 | `SECURITY.md` | The safety model in brief, and how to report a problem |
+| `first-version/` | The first, fuller design (offline app with a day strip), archived. Live at [/first-version/](https://wzhang40.github.io/world-clock/first-version/) |
 | `.nojekyll` | Tells GitHub Pages to serve the files exactly as they are |
 
 ## Editing

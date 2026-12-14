@@ -13,4 +13,4 @@ The World Clock is built to leave attackers nothing to work with:
 
 Please report security problems privately. On GitHub, open this repository's **Security** tab and choose **Report a vulnerability**. If that option isn't there, open an issue asking for a private contact, and leave out the details of the problem.
 
-Only the current `index.html` on the `main` branch is supported.
+Only the current `index.html` at the repository root is maintained. The archived `first-version/` follows the same safety model but isn't updated.
